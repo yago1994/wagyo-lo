@@ -13,8 +13,7 @@
     "@fastify/view": "^7.4.1",
     "dotenv": "^16.0.3",
     "fastify": "^4.15.0",
-    "handlebars": "^4.7.7",
-    "openai": "^3.2.1"
+    "handlebars": "^4.7.7"
   },
   "engines": {
     "node": ">=18"

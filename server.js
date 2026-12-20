@@ -6,7 +6,6 @@
 require("dotenv").config();
 
 const path = require("path");
-// const { Configuration, OpenAIApi } = require("openai");
 const api_request = require("./api_request.js");
 
 // Require the fastify framework and instantiate it
@@ -14,33 +13,6 @@ const fastify = require("fastify")({
   // Set this to true for detailed logging:
   logger: false,
 });
-
-// ADD FAVORITES ARRAY VARIABLE FROM TODO HERE
-// const configuration = new Configuration({
-//   apiKey: process.env.OPENAI_API_KEY,
-// });
-
-// const openai = new OpenAIApi(configuration);
-
-// async function openai_test_1(){
-//   console.log("HEllo world");
-
-//   try {
-//     const completion = await openai.createCompletion({
-//       model: "text-davinci-003",
-//       prompt: "Hello world",
-//     });
-//     console.log(completion.data.choices[0].text);
-//   } catch (error) {
-//     if (error.response) {
-//       console.log(error.response.status);
-//       console.log(error.response.data);
-//     } else {
-//       console.log(error.message);
-//     }
-//   }
-// }
-
 
 // Setup our static files
 fastify.register(require("@fastify/static"), {
@@ -146,15 +118,15 @@ async function sendResultToHTML(reply, prompt, revise_bool, previous_prompt,incl
     // This works!
     reply.send({ result: testresult});
   } catch (error) {
-    if (error?.code === "OPENAI_TIMEOUT") {
-      reply.status(504).send({ error: "openai_timeout" });
+    if (error?.code === "MODEL_TIMEOUT") {
+      reply.status(504).send({ error: "model_timeout" });
       return;
     }
 
-    console.error("Failed to fulfil OpenAI request", {
+    console.error("Failed to fulfil Claude request", {
       message: error?.message,
       code: error?.code,
     });
-    reply.status(500).send({ error: "openai_error" });
+    reply.status(500).send({ error: "model_error" });
   }
 }

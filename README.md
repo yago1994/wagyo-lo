@@ -1,11 +1,11 @@
 # Wagyo Lo
 
-Wagyo Lo is a Fastify application that renders a Handlebars view and exposes a JSON endpoint for generating and revising A-Frame code with OpenAI's Chat Completions API.
+Wagyo Lo is a Fastify application that renders a Handlebars view and exposes a JSON endpoint for generating and revising A-Frame code with Claude. Users type a prompt ("a small tree"), Claude returns A-Frame markup built from small boxes, and the page drops it into an AR-capable 3D scene where it can be dragged around and iteratively revised. Prompts, results and 👍 ratings are logged to a Firebase Realtime Database (`public/firebase.js`).
 
 ## Requirements
 
 - Node.js 18 or later
-- An OpenAI API key configured in `.env` as `OPENAI_API_KEY`
+- The [Claude Code](https://claude.com/claude-code) CLI installed and logged in (`claude` on your PATH; run `claude` once and sign in). The server calls `claude -p` in headless mode, so it uses your Claude login — no API key is needed.
 
 ## Getting Started
 
@@ -18,28 +18,32 @@ Wagyo Lo is a Fastify application that renders a Handlebars view and exposes a J
 
 2. Visit `http://localhost:3000` to access the UI. The root route renders `index.hbs`, which includes the input form and client scripts under `public/`.
 
-3. Submitting the form triggers the client logic in `public/ui-control.js`, which shows a loading state and sends the prompt to the Fastify POST endpoint (`/`). The server logs the inbound payload, forwards it to OpenAI, and returns the generated code as JSON.
+3. Submitting the form triggers the client logic in `public/ui-control.js`, which shows a loading state and sends the prompt to the Fastify POST endpoint (`/`). The server logs the inbound payload, sends it to Claude via the `claude` CLI, and returns the generated code as JSON.
 
-4. The API response is parsed client-side, converted into DOM nodes, and injected into the live A-Frame scene. Revisions pass the previous response back to the server so OpenAI can build upon existing code.
+4. The API response is parsed client-side, converted into DOM nodes, and injected into the live A-Frame scene. Revisions pass the previous response back to the server so Claude can build upon existing code.
 
 To change the network address, export `PORT`, `HOST`, or `PUBLIC_URL` before running `npm start`.
 
 ## Project Layout
 
 - `server.js` – Fastify setup, routing, request logging, and template rendering.
-- `api_request.js` – Server-side OpenAI helper that builds chat payloads and logs all outbound responses.
+- `api_request.js` – Server-side helper that builds the prompt and runs `claude -p` (headless Claude Code) to generate the markup.
 - `public/` – Static assets (A-Frame scene, client scripts, styles, sounds).
 - `src/pages/index.hbs` – Handlebars template rendered for the root route.
 - `src/seo.json` – Metadata injected into the template.
 
 ## Environment
 
-Create a `.env` file with the keys your deployment needs (remember Fastify ignores `.env` unless you load it). At minimum, provide `OPENAI_API_KEY`. You can also set `SYSTEM_STATUS`, `PORT`, `HOST`, or `PUBLIC_URL` to control behaviour in different environments.
+No API key is required. Optional variables (put them in `.env` or export them):
 
-Example:
+| Variable | Default | Purpose |
+|---|---|---|
+| `WAGYO_MODEL` | `claude-opus-5-5` | Model passed to `claude --model` |
+| `WAGYO_EFFORT` | `low` | Effort level (`low`…`max`); low keeps generations quick |
+| `WAGYO_TIMEOUT_MS` | `120000` | Server-side timeout per generation |
+| `WAGYO_CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |
+| `PORT` / `HOST` / `PUBLIC_URL` | `3000` / `0.0.0.0` / – | Network address |
 
-```
-OPENAI_API_KEY="sk-..."
-PORT=3000
-HOST=0.0.0.0
-```
+`ANTHROPIC_*` variables (including `ANTHROPIC_API_KEY`) are deliberately not passed to the CLI, so it always uses your Claude login. If the login expires, run `claude auth login` again; for an unattended server, run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN`.
+
+The original OpenAI implementation is preserved on the `archive/openai-original` branch.

@@ -52,11 +52,11 @@ function setStatus(message = "", tone = "info") {
 
 function handleRequestFailure(isRevision, status, responseText) {
   const isTimeout = status === 504 ||
-    (typeof responseText === "string" && responseText.includes("openai_timeout"));
+    (typeof responseText === "string" && responseText.includes("model_timeout"));
 
   if (isTimeout) {
     setStatus(
-      "OpenAI timed out after 15 seconds. Try shortening your prompt or resubmitting in a bit.",
+      "Claude took too long to respond. Try shortening your prompt or resubmitting in a bit.",
       "warning"
     );
   } else {
@@ -94,7 +94,7 @@ sendBtn.addEventListener("click", function (event) {
   var xhr = new XMLHttpRequest();
   xhr.open("POST", "/", true);
   xhr.setRequestHeader("Content-Type", "application/json;charset=UTF-8");
-  xhr.timeout = 20000;
+  xhr.timeout = 130000;
   xhr.onload = function () {
     if (xhr.status === 200) {
       // Update the HTML content with the response from the server
@@ -154,7 +154,7 @@ reviseBtn.addEventListener("click", (event) => {
   var xhr = new XMLHttpRequest();
   xhr.open("POST", "/", true);
   xhr.setRequestHeader("Content-Type", "application/json;charset=UTF-8");
-  xhr.timeout = 20000;
+  xhr.timeout = 130000;
   xhr.onload = function () {
     if (xhr.status === 200) {
       // Update the HTML content with the response from the server
