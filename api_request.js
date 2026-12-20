@@ -141,11 +141,22 @@ async function api_request(prompt, revise_bool, previous_prompt_result, includes
 
   const started = Date.now();
   try {
-    const responseText = stripCodeFences(await runClaude(userMessage));
+    let responseText = stripCodeFences(await runClaude(userMessage));
+    if (!responseText) {
+      // The CLI occasionally reports success with an empty reply; one retry
+      // almost always fixes it.
+      console.warn("Claude returned an empty reply; retrying once");
+      responseText = stripCodeFences(await runClaude(userMessage));
+    }
     console.log("Claude response received", {
       characters: responseText.length,
       ms: Date.now() - started,
     });
+    if (!responseText) {
+      const err = new Error("Claude returned an empty reply");
+      err.code = "MODEL_ERROR";
+      throw err;
+    }
     return responseText;
   } catch (error) {
     console.error("Claude request failed", { code: error.code, message: error.message });

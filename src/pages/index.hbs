@@ -23,9 +23,11 @@
           <label class="chat-form__label" for="user_prompt">Prompt:</label>
           <input class="chat-form__input" type="text" name="user_prompt" id="user_prompt" placeholder="a small red mushroom">
         </div>
-        <button class="chat-form__btn" id="send-btn" type="submit">Send!</button>
+        <div class="chat-form__actions">
+          <button class="chat-form__btn" id="send-btn" type="submit">Send!</button>
+          <button class="chat-form__btn" type="button" id="positive-rating" data-tag="0" hidden>Like this build? 👍</button>
+        </div>
         <div id="error-line" class="chat-form__error" hidden></div>
-        <button class="chat-form__btn" type="button" id="positive-rating" data-tag="0" hidden>Like this build? 👍</button>
       </form>
 
       <form class="chat-form selection" id="selection-form" autocomplete="off" hidden>
@@ -47,11 +49,13 @@
 
       <a-plane id="ground" position="0 -0.5 0" rotation="-90 0 0" height="10" width="10" color="#7BC8A4"></a-plane>
 
-      <!-- The Builder: bobs up and down (sinusoidal easing) and has a face -->
-      <a-box id="builder" builder-face="state: waiting"
-             depth="0.3" height="0.3" width="0.3"
-             position="0.45 -0.14 -1.5" color="#4CC3D9" shadow
-             animation="property: object3D.position.y; from: -0.2; to: -0.08; dir: alternate; loop: true; dur: 1300; easing: easeInOutSine"></a-box>
+      <!-- The Builder. The rig flies to where the next build goes (glide);
+           the cube bobs up and down inside it with sinusoidal easing. -->
+      <a-entity id="builder-rig" position="0.45 -0.14 -1.5" glide="target: 0.45 -0.14 -1.5">
+        <a-box id="builder" builder-face="state: waiting"
+               depth="0.3" height="0.3" width="0.3" color="#4CC3D9" shadow
+               animation="property: object3D.position.y; from: -0.06; to: 0.06; dir: alternate; loop: true; dur: 1300; easing: easeInOutSine"></a-box>
+      </a-entity>
     </a-scene>
 
     <script src="overlay.js"></script>

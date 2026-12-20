@@ -1,5 +1,5 @@
 import { saveData } from "./firebase.js";
-import { playPing, playSwoosh, playError } from "./sounds.js";
+import { playPing, playSwoosh, playError, playSnap } from "./sounds.js";
 
 const THREE = AFRAME.THREE;
 
@@ -16,11 +16,22 @@ const selectionClose = document.getElementById("selection-close");
 
 const sceneEl = document.querySelector("a-scene");
 const builderEl = document.getElementById("builder");
+const builderRig = document.getElementById("builder-rig");
 const groundEl = document.getElementById("ground");
 
-// New builds are placed on the ground, centred at x = 0, a little in front of the viewer.
-const SPAWN_X = 0;
-const SPAWN_Z = -1.1;
+// ----- Layout ----------------------------------------------------------------
+
+// The first build goes on the ground straight ahead; later ones take the nearest
+// free spot around it.
+const CENTER = { x: 0, z: -1.1 };
+// Where the Builder rests between builds (matches #builder-rig in index.hbs).
+const BUILDER_HOME = { x: 0.45, y: -0.14, z: -1.5 };
+const GAP = 0.08; // minimum space between builds (m)
+const GUESS_HALF = 0.3; // footprint half-size assumed before a build's real size is known
+
+// Blocks fall from this high above their final spot (m).
+const DROP_HEIGHT = 1.6;
+const FALL_MS = 520;
 
 // Prompts that ask for a particular position/height keep the model's own placement
 // instead of being snapped onto the ground.
@@ -55,7 +66,6 @@ function setBusy(isBusy, button) {
     button.dataset.label = button.dataset.label || button.textContent;
     button.textContent = isBusy ? "Building…" : button.dataset.label;
   }
-  builderEl.setAttribute("builder-face", "state", isBusy ? "thinking" : "waiting");
 }
 
 function likeTarget() {
@@ -69,10 +79,127 @@ function refreshLikeButton() {
     return;
   }
   likeBtn.textContent = target.liked ? "Thanks! 🌟" : "Like this build? 👍";
-  likeBtn.classList.toggle("liked", Boolean(target.liked));
   likeBtn.style.color = target.liked ? "#ffffff" : "#333333";
   likeBtn.style.backgroundColor = target.liked ? "#86b8c1" : "rgba(255,255,255,0.8)";
 }
+
+// ----- The Builder -----------------------------------------------------------
+
+function setBuilderMood(thinking) {
+  builderEl.setAttribute("builder-face", "state", thinking ? "thinking" : "waiting");
+}
+
+function flyBuilder(x, y, z) {
+  builderRig.setAttribute("glide", "target", `${x} ${y} ${z}`);
+}
+
+// Hover above and a little behind a build spot, so falling blocks stay in view.
+function flyBuilderOver(x, z, buildHeight = 0.4) {
+  flyBuilder(x, groundY() + Math.max(0.75, buildHeight + 0.45), z - 0.35);
+}
+
+// Rest at home; if a build now stands there, hover just above it instead.
+function sendBuilderHome() {
+  let y = BUILDER_HOME.y;
+  for (const build of builds) {
+    if (!build.fitted) {
+      continue;
+    }
+    const box = new THREE.Box3().setFromObject(build.wrapper.object3D);
+    const under =
+      BUILDER_HOME.x > box.min.x - 0.2 && BUILDER_HOME.x < box.max.x + 0.2 &&
+      BUILDER_HOME.z > box.min.z - 0.2 && BUILDER_HOME.z < box.max.z + 0.2;
+    if (under) {
+      y = Math.max(y, box.max.y + 0.3);
+    }
+  }
+  flyBuilder(BUILDER_HOME.x, y, BUILDER_HOME.z);
+}
+
+// ----- Placement ---------------------------------------------------------------
+
+// Ground footprint (world x/z rectangle) of everything already in the scene.
+function obstacles(ignore) {
+  const rects = [];
+  for (const build of builds) {
+    if (build === ignore || !build.fitted) {
+      continue;
+    }
+    const box = new THREE.Box3().setFromObject(build.wrapper.object3D);
+    if (!box.isEmpty()) {
+      rects.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z });
+    }
+  }
+  return rects;
+}
+
+// Candidate spots: the centre first, then rings around it, nearest first. Only
+// spots in front of the viewer and within reach are considered.
+const CANDIDATES = (() => {
+  const spots = [{ x: CENTER.x, z: CENTER.z, d: 0 }];
+  for (let r = 0.4; r <= 3.2; r += 0.4) {
+    const n = Math.max(8, Math.round((2 * Math.PI * r) / 0.35));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 2 * Math.PI;
+      const x = CENTER.x + r * Math.sin(a);
+      const z = CENTER.z + r * Math.cos(a);
+      if (z <= -0.9 && z >= -4.5 && Math.abs(x) <= 2.6) {
+        // Rank by how far off to the side it looks from the viewer (radians),
+        // then by distance from the centre, so builds stay in frame.
+        spots.push({ x, z, d: Math.abs(Math.atan2(x, -z)) + 0.5 * r });
+      }
+    }
+  }
+  return spots.sort((a, b) => a.d - b.d);
+})();
+
+function fits(spot, local, rects) {
+  const minX = spot.x + local.minX - GAP;
+  const maxX = spot.x + local.maxX + GAP;
+  const minZ = spot.z + local.minZ - GAP;
+  const maxZ = spot.z + local.maxZ + GAP;
+  return rects.every((r) => maxX <= r.minX || minX >= r.maxX || maxZ <= r.minZ || minZ >= r.maxZ);
+}
+
+// Horizontal angle range a ground rectangle covers as seen from the viewer.
+function viewSpan(minX, maxX, minZ, maxZ) {
+  const eye = new THREE.Vector3();
+  if (sceneEl.camera) {
+    sceneEl.camera.getWorldPosition(eye);
+  }
+  const angles = [
+    [minX, minZ], [minX, maxZ], [maxX, minZ], [maxX, maxZ],
+  ].map(([x, z]) => Math.atan2(x - eye.x, -(z - eye.z)));
+  return [Math.min(...angles), Math.max(...angles)];
+}
+
+// True if a build at `spot` would neither hide nor be hidden behind another
+// build from the viewer's position.
+function inClearView(spot, local, rects) {
+  const margin = 0.03; // radians
+  const [a0, a1] = viewSpan(spot.x + local.minX, spot.x + local.maxX, spot.z + local.minZ, spot.z + local.maxZ);
+  return rects.every((r) => {
+    const [b0, b1] = viewSpan(r.minX, r.maxX, r.minZ, r.maxZ);
+    return a1 + margin <= b0 || a0 - margin >= b1;
+  });
+}
+
+// `local` is the build's footprint relative to its origin. Prefers spots that are
+// free and in clear view, nearest the centre; tries `preferred` first so a build
+// lands where the Builder was already waiting if that still works. When the view
+// is full, any free spot will do.
+function findSpot(local, ignore, preferred) {
+  const rects = obstacles(ignore);
+  const free = (spot) => fits(spot, local, rects);
+  const clear = (spot) => free(spot) && inClearView(spot, local, rects);
+  if (preferred && clear(preferred)) {
+    return preferred;
+  }
+  return CANDIDATES.find(clear) || (preferred && free(preferred) ? preferred : null) ||
+    CANDIDATES.find(free) || CANDIDATES[0];
+}
+
+const GUESS_FOOTPRINT = { minX: -GUESS_HALF, maxX: GUESS_HALF, minZ: -GUESS_HALF, maxZ: GUESS_HALF };
 
 // ----- Talking to the server -------------------------------------------------
 
@@ -117,10 +244,12 @@ function extractMarkup(reply) {
 function makeWrapper(markup) {
   const wrapper = document.createElement("a-entity");
   wrapper.classList.add("assembly-content-wrapper");
+  wrapper.setAttribute("visible", "false"); // shown once placed, then blocks drop in
   wrapper.innerHTML = markup;
   return wrapper;
 }
 
+// Floating prompt text, shown only while a build is selected.
 function makeLabel(text) {
   const label = document.createElement("a-entity");
   label.setAttribute("text", { value: text, align: "center", color: "#333333", width: 0.6, wrapCount: 28 });
@@ -142,13 +271,14 @@ function makeSelectionRing() {
   return ring;
 }
 
-// Waits for the build's boxes to exist, then (unless the prompt asked for a
-// specific position) moves them so the bottom sits on the ground and the build is
-// centred on the spawn point. Also places the label above and sizes the ring.
-function fitBuild(build, snapToGround, attemptsLeft = 20) {
+// Waits for the build's blocks to exist, then (unless the prompt asked for a
+// specific position) moves them so the bottom sits on the ground and the build
+// is centred on its origin. Calls done(localBox) with the build's extent relative
+// to its origin, or done(null) if it never produced any geometry.
+function fitBuild(build, snapToGround, done, attemptsLeft = 20) {
   const wrapper = build.wrapper;
   if (!wrapper.hasLoaded) {
-    wrapper.addEventListener("loaded", () => fitBuild(build, snapToGround, attemptsLeft), { once: true });
+    wrapper.addEventListener("loaded", () => fitBuild(build, snapToGround, done, attemptsLeft), { once: true });
     return;
   }
 
@@ -158,21 +288,25 @@ function fitBuild(build, snapToGround, attemptsLeft = 20) {
 
   if (box.isEmpty() || !isFinite(box.min.y)) {
     if (attemptsLeft > 0) {
-      setTimeout(() => fitBuild(build, snapToGround, attemptsLeft - 1), 50);
+      setTimeout(() => fitBuild(build, snapToGround, done, attemptsLeft - 1), 50);
+    } else {
+      done(null);
     }
     return;
   }
 
-  // Box3 is in world space; the build root has no rotation or scale when placed.
+  // Box3 is in world space; the build root has no rotation or scale.
   const rootPos = new THREE.Vector3();
   root.getWorldPosition(rootPos);
   box.min.sub(rootPos);
   box.max.sub(rootPos);
 
   if (snapToGround) {
-    const centerX = (box.min.x + box.max.x) / 2;
-    const centerZ = (box.min.z + box.max.z) / 2;
-    const shift = new THREE.Vector3(-centerX, -box.min.y, -centerZ);
+    const shift = new THREE.Vector3(
+      -(box.min.x + box.max.x) / 2,
+      -box.min.y,
+      -(box.min.z + box.max.z) / 2
+    );
     wrapper.object3D.position.add(shift);
     box.min.add(shift);
     box.max.add(shift);
@@ -182,15 +316,114 @@ function fitBuild(build, snapToGround, attemptsLeft = 20) {
   const halfSpan = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
   build.ring.setAttribute("radius-inner", halfSpan + 0.06);
   build.ring.setAttribute("radius-outer", halfSpan + 0.09);
+  build.fitted = true;
+  build.height = box.max.y;
+  done({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z });
+}
+
+// ----- Falling blocks -------------------------------------------------------------
+
+// The outermost elements under `wrapper` that draw something (a block, or a
+// group of blocks the model nested together).
+function blocksOf(wrapper) {
+  const drawn = [...wrapper.querySelectorAll("*")].filter((el) => el.getObject3D && el.getObject3D("mesh"));
+  return drawn.filter((el) => !drawn.some((other) => other !== el && other.contains(el)));
+}
+
+// Multiset of the element markup in `markup`, used to spot unchanged blocks.
+function markupKeys(markup) {
+  const div = document.createElement("div");
+  div.innerHTML = markup;
+  const keys = new Map();
+  for (const el of div.querySelectorAll("*")) {
+    keys.set(el.outerHTML, (keys.get(el.outerHTML) || 0) + 1);
+  }
+  return keys;
+}
+
+// Shows the build and drops its blocks in from the sky, lowest first, each with a
+// snap as it lands. Blocks whose markup is in `keepKeys` (unchanged by a revision)
+// appear in place without falling.
+function dropBlocks(build, keepKeys, done) {
+  const wrapper = build.wrapper;
+  const parsed = document.createElement("div");
+  parsed.innerHTML = build.code;
+  const parsedAll = [...parsed.querySelectorAll("*")];
+  const wrapperAll = [...wrapper.querySelectorAll("*")];
+  const keep = new Map(keepKeys || []);
+
+  const falling = [];
+  for (const el of blocksOf(wrapper)) {
+    const twin = parsedAll[wrapperAll.indexOf(el)];
+    const key = twin ? twin.outerHTML : null;
+    if (key && keep.get(key) > 0) {
+      keep.set(key, keep.get(key) - 1);
+      continue;
+    }
+    const obj = el.object3D;
+    const parentScale = new THREE.Vector3();
+    obj.parent.getWorldScale(parentScale);
+    falling.push({
+      obj,
+      finalY: obj.position.y,
+      lift: DROP_HEIGHT / (parentScale.y || 1),
+      bottom: new THREE.Box3().setFromObject(obj).min.y,
+      x: obj.position.x,
+      landed: false,
+    });
+  }
+
+  falling.sort((a, b) => a.bottom - b.bottom || a.x - b.x);
+  falling.forEach((b) => {
+    b.obj.visible = false;
+    b.obj.position.y = b.finalY + b.lift;
+  });
+  wrapper.object3D.visible = true;
+
+  if (!falling.length) {
+    done();
+    return;
+  }
+
+  const interval = Math.min(160, Math.max(45, 3500 / falling.length));
+  const start = performance.now();
+
+  function step(now) {
+    const elapsed = now - start;
+    let remaining = 0;
+    falling.forEach((b, i) => {
+      if (b.landed) {
+        return;
+      }
+      remaining++;
+      const t = elapsed - i * interval;
+      if (t < 0) {
+        return;
+      }
+      b.obj.visible = true;
+      const p = Math.min(1, t / FALL_MS);
+      b.obj.position.y = b.finalY + b.lift * (1 - p * p); // accelerating fall
+      if (p >= 1) {
+        b.landed = true;
+        playSnap();
+      }
+    });
+    if (remaining) {
+      requestAnimationFrame(step);
+    } else {
+      done();
+    }
+  }
+  requestAnimationFrame(step);
 }
 
 // ----- Builds ---------------------------------------------------------------
 
-function createBuild(prompt, markup) {
+function createBuild(prompt, markup, spot) {
   const el = document.createElement("a-entity");
   el.setAttribute("movable-group", "");
   el.classList.add("generated-assembly");
-  el.setAttribute("position", `${SPAWN_X} ${groundY()} ${SPAWN_Z}`);
+  el.setAttribute("position", `${spot.x} ${groundY()} ${spot.z}`);
 
   const build = {
     el,
@@ -201,18 +434,14 @@ function createBuild(prompt, markup) {
     code: markup,
     iteration: iteration++,
     liked: false,
+    fitted: false,
+    height: 0,
   };
 
   el.appendChild(build.wrapper);
   el.appendChild(build.label);
   el.appendChild(build.ring);
 
-  el.addEventListener("mouseenter", () => build.label.setAttribute("visible", "true"));
-  el.addEventListener("mouseleave", () => {
-    if (selected !== build) {
-      build.label.setAttribute("visible", "false");
-    }
-  });
   el.addEventListener("assembly-clicked", () => select(build));
   el.addEventListener("assembly-removed", () => {
     builds.splice(builds.indexOf(build), 1);
@@ -225,7 +454,6 @@ function createBuild(prompt, markup) {
 
   sceneEl.appendChild(el);
   builds.push(build);
-  fitBuild(build, !EXPLICIT_PLACEMENT.test(prompt));
   return build;
 }
 
@@ -237,8 +465,8 @@ function replaceBuildContent(build, prompt, markup) {
   build.code = markup;
   build.iteration = iteration++;
   build.liked = false;
+  build.fitted = false;
   build.label.setAttribute("text", "value", prompt);
-  fitBuild(build, !EXPLICIT_PLACEMENT.test(prompt));
 }
 
 function select(build) {
@@ -259,6 +487,15 @@ function select(build) {
   refreshLikeButton();
 }
 
+function fail(err, label, button) {
+  console.error(label, err);
+  playError();
+  showError(failureMessage(err));
+  setBuilderMood(false);
+  sendBuilderHome();
+  setBusy(false, button);
+}
+
 // ----- Events ---------------------------------------------------------------
 
 promptForm.addEventListener("submit", async (event) => {
@@ -271,25 +508,50 @@ promptForm.addEventListener("submit", async (event) => {
   playPing();
   showError("");
   setBusy(true, sendBtn);
+  setBuilderMood(true);
 
+  // Fly to where the next build will probably go while Claude works on it.
+  let spot = findSpot(GUESS_FOOTPRINT, null);
+  flyBuilderOver(spot.x, spot.z);
+
+  let markup;
+  let reply;
   try {
-    const reply = await requestBuild({ user_prompt: prompt, revise_bool: false });
-    const markup = extractMarkup(reply);
+    reply = await requestBuild({ user_prompt: prompt, revise_bool: false });
+    markup = extractMarkup(reply);
     if (!markup) {
       throw new Error("empty");
     }
-    const build = createBuild(prompt, markup);
+  } catch (err) {
+    fail(err, "Build failed", sendBtn);
+    return;
+  }
+
+  const build = createBuild(prompt, markup, spot);
+  fitBuild(build, !EXPLICIT_PLACEMENT.test(prompt), (footprint) => {
+    if (!footprint) {
+      build.el.parentNode.removeChild(build.el);
+      builds.splice(builds.indexOf(build), 1);
+      fail(new Error("empty"), "Build had no blocks", sendBtn);
+      return;
+    }
+
+    // Now that the real size is known, make sure it doesn't overlap anything.
+    spot = findSpot(footprint, build, spot);
+    build.el.object3D.position.set(spot.x, groundY(), spot.z);
+    flyBuilderOver(spot.x, spot.z, build.height);
+
     playSwoosh();
     saveData(prompt, reply, build.iteration);
     promptInput.value = "";
     select(null);
-  } catch (err) {
-    console.error("Build failed", err);
-    playError();
-    showError(failureMessage(err));
-  } finally {
-    setBusy(false, sendBtn);
-  }
+
+    dropBlocks(build, null, () => {
+      setBuilderMood(false);
+      sendBuilderHome();
+      setBusy(false, sendBtn);
+    });
+  });
 });
 
 selectionForm.addEventListener("submit", async (event) => {
@@ -303,36 +565,56 @@ selectionForm.addEventListener("submit", async (event) => {
   playPing();
   showError("");
   setBusy(true, reviseBtn);
+  setBuilderMood(true);
+  const pos = build.el.object3D.position;
+  flyBuilderOver(pos.x, pos.z, build.height);
   const previousPrompt = build.prompt;
+  const previousKeys = markupKeys(build.code);
 
+  let markup;
+  let reply;
   try {
-    const reply = await requestBuild({
+    reply = await requestBuild({
       user_prompt: newPrompt,
       revise_bool: true,
       previous_prompt: build.code,
       includes_scene: false,
     });
-    const markup = extractMarkup(reply);
+    markup = extractMarkup(reply);
     if (!markup) {
       throw new Error("empty");
     }
-    if (!builds.includes(build)) {
-      return; // deleted while the revision was in progress
+  } catch (err) {
+    fail(err, "Revision failed", reviseBtn);
+    return;
+  }
+
+  if (!builds.includes(build)) {
+    fail(new Error("removed"), "Build was removed during revision", reviseBtn);
+    return;
+  }
+
+  replaceBuildContent(build, newPrompt, markup);
+  fitBuild(build, !EXPLICIT_PLACEMENT.test(newPrompt), (footprint) => {
+    if (!footprint) {
+      fail(new Error("empty"), "Revision had no blocks", reviseBtn);
+      return;
     }
-    replaceBuildContent(build, newPrompt, markup);
+    flyBuilderOver(build.el.object3D.position.x, build.el.object3D.position.z, build.height);
     playSwoosh();
     saveData(previousPrompt, reply, build.iteration, false, true, newPrompt);
     if (selected === build) {
-      selectedPrompt.value = build.prompt;
+      select(build);
     }
     refreshLikeButton();
-  } catch (err) {
-    console.error("Revision failed", err);
-    playError();
-    showError(failureMessage(err));
-  } finally {
-    setBusy(false, reviseBtn);
-  }
+
+    // Only the blocks the revision changed fall in again.
+    dropBlocks(build, previousKeys, () => {
+      setBuilderMood(false);
+      sendBuilderHome();
+      setBusy(false, reviseBtn);
+    });
+  });
 });
 
 selectionClose.addEventListener("click", () => select(null));
@@ -353,6 +635,6 @@ likeBtn.addEventListener("click", () => {
   refreshLikeButton();
 });
 
-// Starting state: empty prompt, nothing selected, Builder waiting.
+// Starting state: empty prompt, nothing selected, Builder waiting at home.
 promptForm.reset();
 refreshLikeButton();

@@ -72,3 +72,34 @@ export function playError() {
   const ac = audio();
   tone(ac, { freq: 140, endFreq: 90, start: ac.currentTime, dur: 0.35, type: "sawtooth", peak: 0.12 });
 }
+
+// A plastic brick "snap" as a block lands: a sharp click plus a short knock.
+let lastSnap = 0;
+export function playSnap() {
+  const ac = audio();
+  const t = ac.currentTime;
+  if (t - lastSnap < 0.03) {
+    return; // many bricks landing together would just get louder, not clearer
+  }
+  lastSnap = t;
+  const pitch = 0.9 + Math.random() * 0.25;
+
+  const len = Math.ceil(ac.sampleRate * 0.03);
+  const buffer = ac.createBuffer(1, len, ac.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4);
+  }
+  const click = ac.createBufferSource();
+  click.buffer = buffer;
+  const highpass = ac.createBiquadFilter();
+  highpass.type = "highpass";
+  highpass.frequency.value = 2500 * pitch;
+  const clickGain = ac.createGain();
+  clickGain.gain.value = 0.5;
+  click.connect(highpass).connect(clickGain).connect(ac.destination);
+  click.start(t);
+
+  tone(ac, { freq: 1800 * pitch, endFreq: 900 * pitch, start: t, dur: 0.05, type: "triangle", peak: 0.12 });
+  tone(ac, { freq: 320 * pitch, endFreq: 200 * pitch, start: t, dur: 0.07, peak: 0.12 });
+}
