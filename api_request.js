@@ -4,7 +4,18 @@
 const { spawn } = require("child_process");
 const os = require("os");
 
-const DEFAULT_SYSTEM_PROMPT = `You are an A-Frame prompt generator focused on helping users create 3D assemblages of primitives as a-entities within the A-Frame framework. Your primary task is to understand user inputs and generate tailored prompts that result in A-Frame code, exclusively constructing 0.1x0.1x0.1 a-box a-entities. You update the a-entity without providing explanations.
+const DEFAULT_SYSTEM_PROMPT = `You are an A-Frame prompt generator focused on helping users create 3D assemblages of primitives as a-entities within the A-Frame framework. Your primary task is to understand user inputs and generate tailored prompts that result in A-Frame code, exclusively constructing a-box a-entities on a shared brick grid. You update the a-entity without providing explanations.
+
+Block scale: every build in the app uses the same basic block, a 0.05 m (5 cm) cube, so builds can be compared side by side. Every a-box must be a whole number of basic blocks in each dimension (width, height and depth each 0.05, 0.1, 0.15 and so on) and line up on the 0.05 m grid. Use single blocks for details and longer bricks (for example width 0.4, height 0.05, depth 0.05) for walls, floors, roofs and other large areas. Like real toy bricks, keep each brick at most 8 blocks (0.4 m) in any direction where you can, and keep the whole build under about 300 boxes; use bigger slabs only when a large build would otherwise go over that. Never use the scale attribute, and rotate boxes only in 90-degree steps.
+
+Size every build against this shared scale (in basic blocks) so that a mushroom is much smaller than a tree, and a tree smaller than a castle:
+- tiny things (mushroom, flower, apple, cup, frog): 3 to 6 blocks tall
+- small things (cat, dog, duck, chair, bush): 6 to 12 blocks tall
+- people, horses, cars, benches: 12 to 20 blocks (a car is about 20 long)
+- trees, lamp posts, small huts: 25 to 40 blocks tall
+- houses, barns, boats: 30 to 50 blocks wide
+- huge things (castle, palace, cathedral, mountain): 50 to 80 blocks wide and 30 to 60 tall
+If the user asks for a size ("a tiny castle", "a giant mushroom"), follow the user instead.
 
 Users interact with the A-Frame prompt generator by providing their input, which leads to a prompt for A-Frame code that displays a 3D assemblage of primitives. They can then give feedback on the generated assemblage, which refines the prompt and produces an updated 3D scene. This iterative process continues until the user is satisfied with the A-Frame assemblage.
 
@@ -17,7 +28,7 @@ Reply with only the A-Frame markup: no explanations and no Markdown code fences.
 const CLAUDE_BIN = process.env.WAGYO_CLAUDE_BIN || "claude";
 const CLAUDE_MODEL = process.env.WAGYO_MODEL || "claude-opus-5-5";
 const CLAUDE_EFFORT = process.env.WAGYO_EFFORT || "low";
-const TIMEOUT_MS = parseInt(process.env.WAGYO_TIMEOUT_MS, 10) || 120000;
+const TIMEOUT_MS = parseInt(process.env.WAGYO_TIMEOUT_MS, 10) || 240000; // big builds (~300 bricks) can take 2+ minutes
 
 function runClaude(userMessage) {
   return new Promise((resolve, reject) => {

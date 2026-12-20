@@ -48,6 +48,16 @@ const EXPLICIT_PLACEMENT =
 
 // Elements a reply should never add to the scene (they would replace the camera,
 // sky or the default lighting).
+// Every build shares one basic block: a 5 cm cube. Box sizes are rounded to
+// whole blocks and positions to the half-block grid, so a mushroom, a tree and
+// a castle are all made of the same bricks and compare in size.
+const UNIT = 0.05;
+
+// The stage builds may occupy: on the ground, and wholly in front of the viewer.
+// Bigger builds stand farther back so they can be seen whole.
+const STAGE = { minX: -7.6, maxX: 7.6, minZ: -7.6, maxZ: -0.55 };
+const VIEW_DISTANCE_PER_METRE = 0.6;
+
 const STRIPPED_TAGS = "a-camera, [camera], a-sky, [sky], a-light, [light], a-assets, a-scene, script";
 
 const builds = [];
@@ -155,13 +165,13 @@ function obstacles(ignore) {
 // spots in front of the viewer and within reach are considered.
 const CANDIDATES = (() => {
   const spots = [{ x: CENTER.x, z: CENTER.z, d: 0 }];
-  for (let r = 0.4; r <= 3.2; r += 0.4) {
+  for (let r = 0.4; r <= 6.4; r += 0.4) {
     const n = Math.max(8, Math.round((2 * Math.PI * r) / 0.35));
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 2 * Math.PI;
       const x = CENTER.x + r * Math.sin(a);
       const z = CENTER.z + r * Math.cos(a);
-      if (z <= -0.9 && z >= -4.5 && Math.abs(x) <= 2.6) {
+      if (z <= -0.9 && z >= STAGE.minZ && x >= STAGE.minX && x <= STAGE.maxX) {
         // Rank by how far off to the side it looks from the viewer (radians),
         // then by distance from the centre, so builds stay in frame.
         spots.push({ x, z, d: Math.abs(Math.atan2(x, -z)) + 0.5 * r });
@@ -206,9 +216,18 @@ function inClearView(spot, local, rects) {
 // free and in clear view, nearest the centre; tries `preferred` first so a build
 // lands where the Builder was already waiting if that still works. When the view
 // is full, any free spot will do.
+// Builds must stay on the ground and in front of the viewer, with their front
+// edge far enough away to see them whole.
+function onStage(spot, local) {
+  const size = Math.max(local.maxX - local.minX, local.maxZ - local.minZ, local.height || 0);
+  const frontLimit = Math.min(STAGE.maxZ, -VIEW_DISTANCE_PER_METRE * size);
+  return spot.x + local.minX >= STAGE.minX && spot.x + local.maxX <= STAGE.maxX &&
+    spot.z + local.minZ >= STAGE.minZ && spot.z + local.maxZ <= frontLimit;
+}
+
 function findSpot(local, ignore, preferred) {
   const rects = obstacles(ignore);
-  const free = (spot) => fits(spot, local, rects);
+  const free = (spot) => onStage(spot, local) && fits(spot, local, rects);
   const clear = (spot) => free(spot) && inClearView(spot, local, rects);
   if (preferred && clear(preferred)) {
     return preferred;
@@ -217,7 +236,7 @@ function findSpot(local, ignore, preferred) {
     CANDIDATES.find(free) || CANDIDATES[0];
 }
 
-const GUESS_FOOTPRINT = { minX: -GUESS_HALF, maxX: GUESS_HALF, minZ: -GUESS_HALF, maxZ: GUESS_HALF };
+const GUESS_FOOTPRINT = { minX: -GUESS_HALF, maxX: GUESS_HALF, minZ: -GUESS_HALF, maxZ: GUESS_HALF, height: 0.6 };
 
 // ----- Talking to the server -------------------------------------------------
 
@@ -228,7 +247,7 @@ async function requestBuild(body) {
       method: "POST",
       headers: { "Content-Type": "application/json;charset=UTF-8" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(130000),
+      signal: AbortSignal.timeout(250000), // a little longer than the server's 240 s limit
     });
   } catch (err) {
     throw new Error(err.name === "TimeoutError" ? "timeout" : "network");
@@ -256,7 +275,80 @@ function extractMarkup(reply) {
   const container = document.createElement("div");
   container.innerHTML = sceneMatch ? sceneMatch[1] : reply;
   container.querySelectorAll(STRIPPED_TAGS).forEach((el) => el.remove());
+  [...container.children].forEach((el) => snapToBlocks(el, [1, 1, 1], false));
   return container.innerHTML.trim();
+}
+
+const toVec = (text, fallback) => {
+  const parts = String(text || "").trim().split(/\s+/).map(Number);
+  return parts.length === 3 && parts.every(Number.isFinite) ? parts : fallback;
+};
+const roundTo = (value, step) => +(Math.round(value / step) * step).toFixed(4);
+
+function isBox(el) {
+  const tag = el.tagName.toLowerCase();
+  const geometry = el.getAttribute("geometry") || "";
+  return tag === "a-box" || /primitive:\s*box/.test(geometry);
+}
+
+function boxSize(el) {
+  const geometry = el.getAttribute("geometry");
+  if (geometry) {
+    const read = (key) => {
+      const m = geometry.match(new RegExp(key + ":\\s*([\\d.]+)"));
+      return m ? Number(m[1]) : 1;
+    };
+    return [read("width"), read("height"), read("depth")];
+  }
+  return ["width", "height", "depth"].map((key) => {
+    const v = Number(el.getAttribute(key));
+    return Number.isFinite(v) && el.hasAttribute(key) ? v : 1;
+  });
+}
+
+function setBoxSize(el, [w, h, d]) {
+  if (el.hasAttribute("geometry")) {
+    el.setAttribute("geometry", `primitive: box; width: ${w}; height: ${h}; depth: ${d}`);
+  } else {
+    el.setAttribute("width", w);
+    el.setAttribute("height", h);
+    el.setAttribute("depth", d);
+  }
+}
+
+// Folds any scale attributes into positions and box sizes (so a scaled-down
+// group cannot make smaller bricks), then snaps boxes to the block grid.
+// Subtrees with free rotations are scaled but not snapped.
+function snapToBlocks(el, parentScale, rotated) {
+  const rotation = toVec(el.getAttribute("rotation"), [0, 0, 0]);
+  const isRotated = rotated || rotation.some((deg) => Math.abs(deg % 90) > 0.01);
+  const ownScale = toVec(el.getAttribute("scale"), [1, 1, 1]);
+
+  if (el.hasAttribute("position")) {
+    let position = toVec(el.getAttribute("position"), [0, 0, 0]).map((v, i) => v * parentScale[i]);
+    if (!isRotated && isBox(el)) {
+      position = position.map((v) => roundTo(v, UNIT / 2));
+    }
+    el.setAttribute("position", position.map((v) => +v.toFixed(4)).join(" "));
+  }
+
+  // Axis-aligned scaling only folds cleanly without rotations; otherwise leave it.
+  if (isRotated && el.hasAttribute("scale")) {
+    if (parentScale.some((v) => v !== 1)) {
+      el.setAttribute("scale", ownScale.map((v, i) => v * parentScale[i]).join(" "));
+    }
+    return;
+  }
+  const scale = ownScale.map((v, i) => v * parentScale[i]);
+  el.removeAttribute("scale");
+
+  if (isBox(el)) {
+    const size = boxSize(el).map((v, i) => Math.abs(v * scale[i]));
+    setBoxSize(el, isRotated ? size : size.map((v) => Math.max(UNIT, roundTo(v, UNIT))));
+  } else if (!el.children.length && scale.some((v) => v !== 1)) {
+    el.setAttribute("scale", scale.join(" ")); // a non-box shape keeps its size
+  }
+  [...el.children].forEach((child) => snapToBlocks(child, scale, isRotated));
 }
 
 function makeWrapper(markup) {
@@ -336,7 +428,7 @@ function fitBuild(build, snapToGround, done, attemptsLeft = 20) {
   build.ring.setAttribute("radius-outer", halfSpan + 0.09);
   build.fitted = true;
   build.height = box.max.y;
-  done({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z });
+  done({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z, height: box.max.y });
 }
 
 // ----- Falling blocks -------------------------------------------------------------
@@ -561,7 +653,9 @@ promptForm.addEventListener("submit", async (event) => {
 
     // Now that the real size is known, make sure it doesn't overlap anything.
     spot = findSpot(footprint, build, spot);
-    build.el.object3D.position.set(spot.x, groundY(), spot.z);
+    // Through the attribute: the build entity may finish loading after its
+    // blocks, and would then re-apply a stale position attribute.
+    build.el.setAttribute("position", { x: spot.x, y: groundY(), z: spot.z });
     flyBuilderOver(spot.x, spot.z, build.height);
 
     playSwoosh();
@@ -661,3 +755,4 @@ likeBtn.addEventListener("click", () => {
 // Starting state: empty prompt, nothing selected, Builder waiting at home.
 promptForm.reset();
 refreshLikeButton();
+

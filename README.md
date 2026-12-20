@@ -40,7 +40,7 @@ No API key is required. Optional variables (put them in `.env` or export them):
 |---|---|---|
 | `WAGYO_MODEL` | `claude-opus-5-5` | Model passed to `claude --model` |
 | `WAGYO_EFFORT` | `low` | Effort level (`low`…`max`); low keeps generations quick |
-| `WAGYO_TIMEOUT_MS` | `120000` | Server-side timeout per generation |
+| `WAGYO_TIMEOUT_MS` | `240000` | Server-side timeout per generation |
 | `WAGYO_CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |
 | `PORT` / `HOST` / `PUBLIC_URL` | `3000` / `0.0.0.0` / – | Network address |
 
