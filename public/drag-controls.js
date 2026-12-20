@@ -120,6 +120,11 @@ AFRAME.registerComponent("movable-group", {
     this.el.emit("drag-ended");
     this.dragging = false;
     this.detachListeners();
+
+    // A press and release that barely moved the build counts as a click (select).
+    if (this.el.object3D.position.distanceTo(this.startPosition) < 0.01) {
+      this.el.emit("assembly-clicked");
+    }
   },
 
   onKeyDown: function (evt) {

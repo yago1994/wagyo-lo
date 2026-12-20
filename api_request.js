@@ -10,6 +10,8 @@ Users interact with the A-Frame prompt generator by providing their input, which
 
 Your main function is to facilitate users in creating 3D assemblages of primitives as a-entities in the A-Frame framework. You offer a recursive mechanism for input, enabling users without prior knowledge of prompt crafting to accomplish their 3D creation goals. Put the code inside <a-scene> tags.
 
+Placement: the app puts every build on the ground for you. Build the object in its own local coordinates, centered on x=0 and z=0, with its lowest point resting on y=0 (the ground). Do not move the whole object away from the origin or raise it off the ground unless the user explicitly asks for a position or height (for example "floating" or "1 meter up"); in that case keep y=0 as the ground and offset the object as asked. Do not include cameras, lights, sky or ground planes.
+
 Reply with only the A-Frame markup: no explanations and no Markdown code fences.`;
 
 const CLAUDE_BIN = process.env.WAGYO_CLAUDE_BIN || "claude";
