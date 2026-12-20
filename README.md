@@ -4,8 +4,16 @@ Wagyo Lo is a Fastify application that renders a Handlebars view and exposes a J
 
 ## Requirements
 
-- Node.js 18 or later
-- The [Claude Code](https://claude.com/claude-code) CLI installed and logged in (`claude` on your PATH; run `claude` once and sign in). The server calls `claude -p` in headless mode, so it uses your Claude login — no API key is needed.
+- Node.js 18 or later (22+ recommended for the OpenAI SDK)
+- One of these, for generating builds:
+  - The [Claude Code](https://claude.com/claude-code) CLI installed and logged in on the server (`claude` on your PATH). The server calls `claude -p` in headless mode with that login; no API key is needed.
+  - Or each visitor brings their own key: click **"Use my own key"** under the prompt and paste a Claude (Anthropic) or OpenAI API key.
+
+## Using your own API key
+
+The key panel (under **Send!**) takes a provider, an API key and an optional model. The key stays in the visitor's browser — in `sessionStorage` (forgotten when the tab closes) or, with **Remember on this device**, in `localStorage`. Each build request sends it to this app's server in an `X-Wagyo-Api-Key` header; the server passes it straight to Anthropic or OpenAI through their official SDKs and never stores or logs it. Serve the app over HTTPS when it is public.
+
+When the server has no usable `claude` login (or `WAGYO_LOCAL_CLAUDE=off`), the page asks for a key before building. Set `WAGYO_LOCAL_CLAUDE=off` on any public deployment, otherwise visitors without a key build on the host's Claude account.
 
 ## Getting Started
 
@@ -34,11 +42,13 @@ To change the network address, export `PORT`, `HOST`, or `PUBLIC_URL` before run
 
 ## Environment
 
-No API key is required. Optional variables (put them in `.env` or export them):
+No API key is required on the server. Optional variables (put them in `.env` or export them):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `WAGYO_MODEL` | `claude-opus-5-5` | Model passed to `claude --model` |
+| `WAGYO_MODEL` | `claude-opus-5-5` | Claude model, for the local CLI and for visitors' Claude keys |
+| `WAGYO_OPENAI_MODEL` | `gpt-6.2-sol` | Default model for visitors' OpenAI keys |
+| `WAGYO_LOCAL_CLAUDE` | `on` | `off` stops keyless builds on the server's own `claude` login |
 | `WAGYO_EFFORT` | `low` | Effort level (`low`…`max`); low keeps generations quick |
 | `WAGYO_TIMEOUT_MS` | `240000` | Server-side timeout per generation |
 | `WAGYO_CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |

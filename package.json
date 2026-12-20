@@ -8,12 +8,14 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@fastify/formbody": "^7.4.0",
     "@fastify/static": "^6.9.0",
     "@fastify/view": "^7.4.1",
     "dotenv": "^16.0.3",
     "fastify": "^4.15.0",
-    "handlebars": "^4.7.7"
+    "handlebars": "^4.7.7",
+    "openai": "^7.80.0"
   },
   "engines": {
     "node": ">=18"

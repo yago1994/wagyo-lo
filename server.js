@@ -55,6 +55,30 @@ fastify.get("/", function (request, reply) {
   return reply.view("/src/pages/index.hbs", params);
 });
 
+// Tells the page whether builds can run on this server's own claude login,
+// or whether visitors must bring an API key. Never includes any key.
+fastify.get("/config", function (request, reply) {
+  reply.send({ localClaude: api_request.localClaudeEnabled, defaults: api_request.defaults });
+});
+
+// A visitor's own key arrives in request headers (never the body, so it can't
+// end up in logs that print the body). It is used for this request only.
+const PROVIDERS = new Set(["claude", "openai"]);
+
+function readCredentials(request) {
+  const apiKey = String(request.headers["x-wagyo-api-key"] || "").trim();
+  if (!apiKey || apiKey.length > 400) {
+    return null;
+  }
+  const provider = String(request.headers["x-wagyo-provider"] || "claude").toLowerCase();
+  const model = String(request.headers["x-wagyo-model"] || "").trim();
+  return {
+    provider: PROVIDERS.has(provider) ? provider : "claude",
+    apiKey,
+    model: /^[\w.:\-\/]{1,80}$/.test(model) ? model : "",
+  };
+}
+
 /**
  * Our POST route to handle and react to form submissions
  *
@@ -83,7 +107,7 @@ fastify.post("/", function (request, reply) {
   // API CALL AND GET RESULTS NEED TO HAPPEN HERE
     
   // Send api to HTML
-  sendResultToHTML(reply, prompt, revise, previous_prompt, includes_scene);
+  sendResultToHTML(reply, prompt, revise, previous_prompt, includes_scene, readCredentials(request));
   
   // The Handlebars template will use the parameter values to update the page with the chosen color
   // reply.view("/src/pages/index.hbs", params);
@@ -106,20 +130,32 @@ fastify.listen({ port: PORT, host: HOST }, function (err, address) {
 });
 
 // Asynchronous function to wait for the API call to be finalized
-async function sendResultToHTML(reply, prompt, revise_bool, previous_prompt,includes_scene){
+// Error codes from api_request.js -> HTTP status and the error the page reads.
+const ERROR_RESPONSES = {
+  MODEL_TIMEOUT: [504, "model_timeout"],
+  NEEDS_KEY: [401, "needs_key"],
+  BAD_KEY: [401, "bad_key"],
+  BAD_MODEL: [400, "bad_model"],
+  RATE_LIMITED: [429, "rate_limited"],
+  MODEL_REFUSED: [422, "refused"],
+};
+
+async function sendResultToHTML(reply, prompt, revise_bool, previous_prompt, includes_scene, credentials) {
   try {
     const testresult = await api_request(
       prompt,
       revise_bool,
       previous_prompt,
-      includes_scene
+      includes_scene,
+      credentials
     );
 
     // This works!
     reply.send({ result: testresult});
   } catch (error) {
-    if (error?.code === "MODEL_TIMEOUT") {
-      reply.status(504).send({ error: "model_timeout" });
+    const known = ERROR_RESPONSES[error?.code];
+    if (known) {
+      reply.status(known[0]).send({ error: known[1] });
       return;
     }
 

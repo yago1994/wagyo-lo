@@ -1,5 +1,6 @@
 import { saveData } from "./firebase.js";
 import { playPing, playSwoosh, playError, playSnap } from "./sounds.js";
+import { keyHeaders, openKeyPanel } from "./api-key.js";
 
 const THREE = AFRAME.THREE;
 
@@ -245,7 +246,7 @@ async function requestBuild(body) {
   try {
     response = await fetch("/", {
       method: "POST",
-      headers: { "Content-Type": "application/json;charset=UTF-8" },
+      headers: { "Content-Type": "application/json;charset=UTF-8", ...keyHeaders() },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(250000), // a little longer than the server's 240 s limit
     });
@@ -255,15 +256,25 @@ async function requestBuild(body) {
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.error === "model_timeout" ? "timeout" : "server");
+    const known = ["needs_key", "bad_key", "bad_model", "rate_limited", "refused"];
+    throw new Error(payload.error === "model_timeout" ? "timeout" :
+      known.includes(payload.error) ? payload.error : "server");
   }
   return payload.result || "";
 }
 
+const FAILURE_MESSAGES = {
+  timeout: "The Builder took too long. Try a shorter prompt or send it again.",
+  needs_key: "Add your Claude or OpenAI API key to start building.",
+  bad_key: "That API key wasn't accepted. Check it and try again.",
+  bad_model: "That model isn't available for your key. Clear the model field to use the default.",
+  rate_limited: "Your API key hit its rate limit. Wait a moment and try again.",
+  refused: "The model declined to build that. Try describing it differently.",
+};
+
 function failureMessage(err) {
-  return err.message === "timeout"
-    ? "The Builder took too long. Try a shorter prompt or send it again."
-    : "Something went wrong while talking to the Builder. Please try again.";
+  return FAILURE_MESSAGES[err.message] ||
+    "Something went wrong while talking to the Builder. Please try again.";
 }
 
 // ----- Turning a reply into scene content -----------------------------------
@@ -645,6 +656,9 @@ function fail(err, label, button) {
   console.error(label, err);
   playError();
   showError(failureMessage(err));
+  if (["needs_key", "bad_key", "bad_model"].includes(err.message)) {
+    openKeyPanel(failureMessage(err));
+  }
   stopSummoning();
   setBuilderMood(false);
   sendBuilderHome();
