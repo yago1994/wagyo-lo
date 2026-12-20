@@ -4,7 +4,7 @@ Wagyo Lo is a Fastify application that renders a Handlebars view and exposes a J
 
 ## Requirements
 
-- Node.js 18 or later (22+ recommended for the OpenAI SDK)
+- Node.js 20 or later (22+ recommended for the OpenAI SDK)
 - One of these, for generating builds:
   - The [Claude Code](https://claude.com/claude-code) CLI installed and logged in on the server (`claude` on your PATH). The server calls `claude -p` in headless mode with that login; no API key is needed.
   - Or each visitor brings their own key: click **"Use my own key"** under the prompt and paste a Claude (Anthropic) or OpenAI API key.

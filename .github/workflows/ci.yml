@@ -1,0 +1,68 @@
+# Installs dependencies from the lockfile and starts the app, on every push
+# and pull request, so a broken install or a server that won't boot is caught
+# before deploying.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [20, 22]
+    env:
+      PORT: 3000
+      # No claude login on CI: the app must still boot and ask for a key.
+      WAGYO_LOCAL_CLAUDE: "off"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check syntax
+        run: |
+          node --check server.js
+          node --check api_request.js
+          node -e 'require("./api_request.js")'
+          # Browser scripts: the ES modules need an .mjs name for --check.
+          mkdir -p "$RUNNER_TEMP/esm"
+          for f in public/*.js; do
+            if grep -qE '^(import|export) ' "$f"; then
+              cp "$f" "$RUNNER_TEMP/esm/$(basename "$f" .js).mjs"
+              node --check "$RUNNER_TEMP/esm/$(basename "$f" .js).mjs"
+            else
+              node --check "$f"
+            fi
+          done
+
+      - name: Start the server and smoke-test it
+        run: |
+          npm start > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf "http://localhost:$PORT/config" > /dev/null && break
+            sleep 1
+          done
+          set -x
+          curl -sf "http://localhost:$PORT/" | grep -q "Chat with the Builder"
+          curl -sf "http://localhost:$PORT/config" | grep -q '"localClaude":false'
+          curl -sf "http://localhost:$PORT/ui-control.js" > /dev/null
+          curl -sf "http://localhost:$PORT/api-key.js" > /dev/null
+          # Without a key (and no local login) a build must ask for one.
+          status=$(curl -s -o body.json -w '%{http_code}' -X POST "http://localhost:$PORT/" \
+            -H 'Content-Type: application/json' -d '{"user_prompt":"a red mushroom","revise_bool":false}')
+          test "$status" = 401 && grep -q needs_key body.json
+
+      - name: Server log
+        if: always()
+        run: cat server.log || true
