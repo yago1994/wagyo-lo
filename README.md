@@ -1,6 +1,6 @@
 # Wagyo Lo
 
-Wagyo Lo is a Fastify application that renders a Handlebars view and exposes a JSON endpoint for generating and revising A-Frame code with Claude. Users type a prompt ("a small tree"), Claude returns A-Frame markup built from small boxes, and the page drops it into an AR-capable 3D scene where it can be dragged around and iteratively revised. Prompts, results and 👍 ratings are logged to a Firebase Realtime Database (`public/firebase.js`).
+Wagyo Lo is a Fastify application that renders a Handlebars view and exposes a JSON endpoint for generating and revising A-Frame code with Claude. Users type a prompt ("a small tree"), Claude replies with a compact brick list (one `x y z w h d #colour` line per brick, in 5 cm basic blocks), and the page turns it into blocks in an AR-capable 3D scene where it can be dragged around and iteratively revised. Prompts, results and 👍 ratings are logged to a Firebase Realtime Database (`public/firebase.js`).
 
 ## Requirements
 
@@ -27,7 +27,7 @@ To change the network address, export `PORT`, `HOST`, or `PUBLIC_URL` before run
 ## Project Layout
 
 - `server.js` – Fastify setup, routing, request logging, and template rendering.
-- `api_request.js` – Server-side helper that builds the prompt and runs `claude -p` (headless Claude Code) to generate the markup.
+- `api_request.js` – Server-side helper that builds the prompt and runs `claude -p` (headless Claude Code) to generate the brick list.
 - `public/` – Static assets (A-Frame scene, client scripts, styles, sounds).
 - `src/pages/index.hbs` – Handlebars template rendered for the root route.
 - `src/seo.json` – Metadata injected into the template.

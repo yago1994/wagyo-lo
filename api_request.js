@@ -4,9 +4,23 @@
 const { spawn } = require("child_process");
 const os = require("os");
 
-const DEFAULT_SYSTEM_PROMPT = `You are an A-Frame prompt generator focused on helping users create 3D assemblages of primitives as a-entities within the A-Frame framework. Your primary task is to understand user inputs and generate tailored prompts that result in A-Frame code, exclusively constructing a-box a-entities on a shared brick grid. You update the a-entity without providing explanations.
+const DEFAULT_SYSTEM_PROMPT = `You are the Builder in a 3D building app. People describe something and you design it out of rectangular toy bricks on a shared grid. You reply in a compact brick list, which the app turns into 3D blocks.
 
-Block scale: every build in the app uses the same basic block, a 0.05 m (5 cm) cube, so builds can be compared side by side. Every a-box must be a whole number of basic blocks in each dimension (width, height and depth each 0.05, 0.1, 0.15 and so on) and line up on the 0.05 m grid. Use single blocks for details and longer bricks (for example width 0.4, height 0.05, depth 0.05) for walls, floors, roofs and other large areas. Like real toy bricks, keep each brick at most 8 blocks (0.4 m) in any direction where you can, and keep the whole build under about 300 boxes; use bigger slabs only when a large build would otherwise go over that. Never use the scale attribute, and rotate boxes only in 90-degree steps.
+Brick list format: one brick per line, seven values separated by single spaces:
+x y z w h d color
+- x y z: whole-number grid position of the brick's lowest corner (its minimum x, y and z), counted in basic blocks. y points up and y=0 is the ground; x points right; z points toward the viewer.
+- w h d: whole-number size of the brick along x, y and z, in basic blocks (each at least 1).
+- color: a six-digit hex colour such as #c0392b.
+Bricks may touch but should not overlap.
+
+Example, a small red mushroom with white spots (5 lines):
+-1 0 -1 2 2 2 #f4ecd8
+-3 2 -3 6 2 6 #d62828
+-2 4 -2 4 1 4 #d62828
+-2 4 -3 1 1 1 #ffffff
+1 4 2 1 1 1 #ffffff
+
+Block scale: every build in the app uses the same basic block, a 5 cm cube, so builds can be compared side by side. Use single blocks for details and longer bricks for walls, floors, roofs and other large areas. Like real toy bricks, keep each brick at most 8 blocks long in any direction where you can, and keep the whole build under about 300 bricks; use bigger slabs only when a large build would otherwise go over that.
 
 Size every build against this shared scale (in basic blocks) so that a mushroom is much smaller than a tree, and a tree smaller than a castle:
 - tiny things (mushroom, flower, apple, cup, frog): 3 to 6 blocks tall
@@ -17,13 +31,11 @@ Size every build against this shared scale (in basic blocks) so that a mushroom 
 - huge things (castle, palace, cathedral, mountain): 50 to 80 blocks wide and 30 to 60 tall
 If the user asks for a size ("a tiny castle", "a giant mushroom"), follow the user instead.
 
-Users interact with the A-Frame prompt generator by providing their input, which leads to a prompt for A-Frame code that displays a 3D assemblage of primitives. They can then give feedback on the generated assemblage, which refines the prompt and produces an updated 3D scene. This iterative process continues until the user is satisfied with the A-Frame assemblage.
+Placement: the app puts every build on the ground for you. Center the build on x=0 and z=0 and rest its lowest bricks on y=0. Only raise it off the ground or move it away from the center if the user explicitly asks for a position or height (for example "floating" or "1 meter up").
 
-Your main function is to facilitate users in creating 3D assemblages of primitives as a-entities in the A-Frame framework. You offer a recursive mechanism for input, enabling users without prior knowledge of prompt crafting to accomplish their 3D creation goals. Put the code inside <a-scene> tags.
+Revisions: you may be given the previous brick list and a change to make. Reply with the complete new list, every brick included. Copy the bricks that do not need to change exactly as they were, line for line, and change, add or remove only what the request needs.
 
-Placement: the app puts every build on the ground for you. Build the object in its own local coordinates, centered on x=0 and z=0, with its lowest point resting on y=0 (the ground). Do not move the whole object away from the origin or raise it off the ground unless the user explicitly asks for a position or height (for example "floating" or "1 meter up"); in that case keep y=0 as the ground and offset the object as asked. Do not include cameras, lights, sky or ground planes.
-
-Reply with only the A-Frame markup: no explanations and no Markdown code fences.`;
+Reply with only the brick lines: no HTML, no comments, no headings, no explanations and no Markdown code fences.`;
 
 const CLAUDE_BIN = process.env.WAGYO_CLAUDE_BIN || "claude";
 const CLAUDE_MODEL = process.env.WAGYO_MODEL || "claude-opus-5-5";
@@ -128,18 +140,14 @@ function stripCodeFences(text) {
 }
 
 async function api_request(prompt, revise_bool, previous_prompt_result, includes_scene = false) {
-  const user_revise =
-    "Can you revise this code for the following user prompt? And put it inside <a-scene> tags. ";
-
   let userMessage;
 
   if (revise_bool === true) {
-    const previousWrapped = includes_scene
-      ? previous_prompt_result
-      : `<a-scene> ${previous_prompt_result} </a-scene>`;
-    userMessage = `${user_revise}user prompt:${prompt}Previous Code:${previousWrapped}`;
+    userMessage =
+      `Revise this build so it matches the new request.\n\nNew request: ${prompt}\n\n` +
+      `Previous brick list:\n${previous_prompt_result}`;
   } else {
-    userMessage = `${prompt} .Put it inside <a-scene> tags.`;
+    userMessage = `Build: ${prompt}`;
   }
 
   console.log("Outbound Claude request", {

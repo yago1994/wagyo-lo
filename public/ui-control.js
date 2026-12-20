@@ -268,6 +268,44 @@ function failureMessage(err) {
 
 // ----- Turning a reply into scene content -----------------------------------
 
+// Claude replies with a brick list, one brick per line in basic blocks:
+//   x y z w h d #rrggbb
+// where x y z is the brick's lowest corner and w h d its size. The page turns
+// that into A-Frame boxes. Returns { markup, bricks } (bricks is the cleaned
+// list, kept for revisions), or falls back to reading A-Frame markup if the
+// reply is HTML after all.
+const BRICK_LINE = /^\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?|[a-zA-Z]+)\s*$/;
+const MAX_BRICKS = 1500;
+
+function readReply(reply) {
+  const bricks = [];
+  for (const line of reply.split("\n")) {
+    const m = line.match(BRICK_LINE);
+    if (!m) {
+      continue;
+    }
+    const [x, y, z] = [m[1], m[2], m[3]].map((v) => Math.round(Number(v)));
+    const [w, h, d] = [m[4], m[5], m[6]].map((v) => Math.max(1, Math.round(Number(v))));
+    bricks.push({ x, y, z, w, h, d, color: m[7].toLowerCase() });
+    if (bricks.length >= MAX_BRICKS) {
+      break;
+    }
+  }
+  if (!bricks.length) {
+    return { markup: /<a-/i.test(reply) ? extractMarkup(reply) : "", bricks: null };
+  }
+  const markup = bricks.map(brickMarkup).join("\n");
+  const list = bricks.map((b) => `${b.x} ${b.y} ${b.z} ${b.w} ${b.h} ${b.d} ${b.color}`).join("\n");
+  return { markup, bricks: list };
+}
+
+function brickMarkup({ x, y, z, w, h, d, color }) {
+  const centre = (corner, size) => +((corner + size / 2) * UNIT).toFixed(4);
+  const metres = (size) => +(size * UNIT).toFixed(4);
+  return `<a-box position="${centre(x, w)} ${centre(y, h)} ${centre(z, d)}" ` +
+    `width="${metres(w)}" height="${metres(h)}" depth="${metres(d)}" color="${color}"></a-box>`;
+}
+
 // Returns the inner A-Frame markup of a reply (without the <a-scene> wrapper),
 // cleaned of anything that should not be added to the scene.
 function extractMarkup(reply) {
@@ -533,7 +571,7 @@ function dropBlocks(build, keepKeys, done) {
 
 // ----- Builds ---------------------------------------------------------------
 
-function createBuild(prompt, markup, spot) {
+function createBuild(prompt, markup, spot, bricks) {
   const el = document.createElement("a-entity");
   el.setAttribute("movable-group", "");
   el.classList.add("generated-assembly");
@@ -546,6 +584,7 @@ function createBuild(prompt, markup, spot) {
     ring: makeSelectionRing(),
     prompt,
     code: markup,
+    bricks, // the brick list Claude wrote (null for an HTML reply)
     iteration: iteration++,
     liked: false,
     fitted: false,
@@ -571,12 +610,13 @@ function createBuild(prompt, markup, spot) {
   return build;
 }
 
-function replaceBuildContent(build, prompt, markup) {
+function replaceBuildContent(build, prompt, markup, bricks) {
   build.el.removeChild(build.wrapper);
   build.wrapper = makeWrapper(markup);
   build.el.insertBefore(build.wrapper, build.label);
   build.prompt = prompt;
   build.code = markup;
+  build.bricks = bricks;
   build.iteration = iteration++;
   build.liked = false;
   build.fitted = false;
@@ -630,10 +670,11 @@ promptForm.addEventListener("submit", async (event) => {
   flyBuilderOver(spot.x, spot.z);
 
   let markup;
+  let bricks;
   let reply;
   try {
     reply = await requestBuild({ user_prompt: prompt, revise_bool: false });
-    markup = extractMarkup(reply);
+    ({ markup, bricks } = readReply(reply));
     if (!markup) {
       throw new Error("empty");
     }
@@ -642,7 +683,7 @@ promptForm.addEventListener("submit", async (event) => {
     return;
   }
 
-  const build = createBuild(prompt, markup, spot);
+  const build = createBuild(prompt, markup, spot, bricks);
   fitBuild(build, !EXPLICIT_PLACEMENT.test(prompt), (footprint) => {
     if (!footprint) {
       build.el.parentNode.removeChild(build.el);
@@ -689,15 +730,16 @@ selectionForm.addEventListener("submit", async (event) => {
   const previousKeys = markupKeys(build.code);
 
   let markup;
+  let bricks;
   let reply;
   try {
     reply = await requestBuild({
       user_prompt: newPrompt,
       revise_bool: true,
-      previous_prompt: build.code,
+      previous_prompt: build.bricks || build.code,
       includes_scene: false,
     });
-    markup = extractMarkup(reply);
+    ({ markup, bricks } = readReply(reply));
     if (!markup) {
       throw new Error("empty");
     }
@@ -711,7 +753,7 @@ selectionForm.addEventListener("submit", async (event) => {
     return;
   }
 
-  replaceBuildContent(build, newPrompt, markup);
+  replaceBuildContent(build, newPrompt, markup, bricks);
   fitBuild(build, !EXPLICIT_PLACEMENT.test(newPrompt), (footprint) => {
     if (!footprint) {
       fail(new Error("empty"), "Revision had no blocks", reviseBtn);
