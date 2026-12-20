@@ -1,59 +1,57 @@
 # Wagyo Lo
 
-Wagyo Lo is a Fastify application that renders a Handlebars view and exposes a JSON endpoint for generating and revising A-Frame code with Claude. Users type a prompt ("a small tree"), Claude replies with a compact brick list (one `x y z w h d #colour` line per brick, in 5 cm basic blocks), and the page turns it into blocks in an AR-capable 3D scene where it can be dragged around and iteratively revised. Prompts, results and 👍 ratings are logged to a Firebase Realtime Database (`public/firebase.js`).
+Describe something ("a small tree") and the Builder makes it out of blocks. Claude (or an OpenAI model) replies with a compact brick list (one `x y z w h d #colour` line per brick, in 5 cm basic blocks), and the page turns it into blocks that fall into an AR-capable A-Frame scene, where builds can be dragged around and revised one at a time. Prompts, results and 👍 ratings are logged to a Firebase Realtime Database (`public/firebase.js`).
 
-## Requirements
+The app is a static page (`public/`), so it can be hosted anywhere static files are served. Pushes to `main` publish it to GitHub Pages.
 
-- Node.js 20 or later (22+ recommended for the OpenAI SDK)
-- One of these, for generating builds:
-  - The [Claude Code](https://claude.com/claude-code) CLI installed and logged in on the server (`claude` on your PATH). The server calls `claude -p` in headless mode with that login; no API key is needed.
-  - Or each visitor brings their own key: click **"Use my own key"** under the prompt and paste a Claude (Anthropic) or OpenAI API key.
+## Two ways to build
 
-## Using your own API key
+- **Your own API key (works everywhere, including GitHub Pages).** Click the key link under **Send!** and paste a Claude (Anthropic) or OpenAI API key, plus an optional model. The page calls Anthropic or OpenAI straight from your browser with the official SDKs; the key never goes to any other server. It is kept in `sessionStorage` (forgotten when the tab closes) or, with **Remember on this device**, in `localStorage`.
+- **This computer's Claude login (local only).** `npm start` also runs a small server that builds with the [Claude Code](https://claude.com/claude-code) CLI's login (`claude -p` in headless mode), so you can build without a key. Visitors to the hosted page never use it.
 
-The key panel (under **Send!**) takes a provider, an API key and an optional model. The key stays in the visitor's browser — in `sessionStorage` (forgotten when the tab closes) or, with **Remember on this device**, in `localStorage`. Each build request sends it to this app's server in an `X-Wagyo-Api-Key` header; the server passes it straight to Anthropic or OpenAI through their official SDKs and never stores or logs it. Serve the app over HTTPS when it is public.
+## Getting started
 
-When the server has no usable `claude` login (or `WAGYO_LOCAL_CLAUDE=off`), the page asks for a key before building. Set `WAGYO_LOCAL_CLAUDE=off` on any public deployment, otherwise visitors without a key build on the host's Claude account.
+Requires Node.js 20 or later.
 
-## Getting Started
+```bash
+npm install
+npm start
+```
 
-1. Install dependencies and start the local server:
-
-   ```bash
-   npm install
-   npm start
-   ```
-
-2. Visit `http://localhost:3000` to access the UI. The root route renders `index.hbs`, which includes the input form and client scripts under `public/`.
-
-3. Submitting the form triggers the client logic in `public/ui-control.js`, which shows a loading state and sends the prompt to the Fastify POST endpoint (`/`). The server logs the inbound payload, sends it to Claude via the `claude` CLI, and returns the generated code as JSON.
-
-4. The API response is parsed client-side, converted into DOM nodes, and injected into the live A-Frame scene. Revisions pass the previous response back to the server so Claude can build upon existing code.
+Then open `http://localhost:3000`. `npm start` first runs `npm run build`, which bundles the browser code that calls the providers (`client/providers.js`, with the Anthropic and OpenAI SDKs) into `public/vendor/`. To serve the page with any other static server, run `npm run build` and serve `public/`.
 
 To change the network address, export `PORT`, `HOST`, or `PUBLIC_URL` before running `npm start`.
 
-## Project Layout
+## Deploying
 
-- `server.js` – Fastify setup, routing, request logging, and template rendering.
-- `api_request.js` – Server-side helper that builds the prompt and runs `claude -p` (headless Claude Code) to generate the brick list.
-- `public/` – Static assets (A-Frame scene, client scripts, styles, sounds).
-- `src/pages/index.hbs` – Handlebars template rendered for the root route.
-- `src/seo.json` – Metadata injected into the template.
+- **GitHub Pages:** `.github/workflows/pages.yml` builds and publishes `public/` on every push to `main`. In the repository's settings, under Pages, the source must be **GitHub Actions**.
+- **Checks:** `.github/workflows/ci.yml` runs on every pull request and push to `main`, on Node 20 and 22: a clean `npm ci`, the bundle build, syntax checks, and a smoke test of the local server.
 
-## Environment
+## Project layout
 
-No API key is required on the server. Optional variables (put them in `.env` or export them):
+- `public/` – the page: `index.html`, the A-Frame scene and components, client scripts, styles and synthesized sounds.
+  - `public/builder-prompt.txt` – the Builder's instructions, shared by the browser and the local server.
+  - `public/api-key.js` – the key panel.
+  - `public/vendor/` – generated by `npm run build`; not committed.
+- `client/providers.js` – calls Claude or OpenAI from the browser; bundled into `public/vendor/`.
+- `server.js` – local server: serves `public/` and adds `/config` and `/build` for the local Claude login.
+- `api_request.js` – runs `claude -p` (headless Claude Code) for the local server.
+
+## Local server settings
+
+Optional variables for `npm start` (put them in `.env` or export them):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `WAGYO_MODEL` | `claude-opus-5-5` | Claude model, for the local CLI and for visitors' Claude keys |
-| `WAGYO_OPENAI_MODEL` | `gpt-6.2-sol` | Default model for visitors' OpenAI keys |
-| `WAGYO_LOCAL_CLAUDE` | `on` | `off` stops keyless builds on the server's own `claude` login |
+| `WAGYO_MODEL` | `claude-opus-5-5` | Claude model for the local CLI |
+| `WAGYO_LOCAL_CLAUDE` | `on` | `off` turns off keyless builds on this computer's `claude` login |
 | `WAGYO_EFFORT` | `low` | Effort level (`low`…`max`); low keeps generations quick |
-| `WAGYO_TIMEOUT_MS` | `240000` | Server-side timeout per generation |
+| `WAGYO_TIMEOUT_MS` | `240000` | Timeout per generation |
 | `WAGYO_CLAUDE_BIN` | `claude` | Path to the Claude Code CLI |
 | `PORT` / `HOST` / `PUBLIC_URL` | `3000` / `0.0.0.0` / – | Network address |
 
-`ANTHROPIC_*` variables (including `ANTHROPIC_API_KEY`) are deliberately not passed to the CLI, so it always uses your Claude login. If the login expires, run `claude auth login` again; for an unattended server, run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN`.
+`ANTHROPIC_*` variables (including `ANTHROPIC_API_KEY`) are deliberately not passed to the CLI, so it always uses your Claude login. If the login expires, run `claude auth login` again.
+
+Builds with a visitor's key use `claude-opus-5-5` or `gpt-6.2-sol` unless the visitor names another model in the key panel.
 
 The original OpenAI implementation is preserved on the `archive/openai-original` branch.

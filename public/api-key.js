@@ -2,9 +2,10 @@
 //
 // Visitors can paste a Claude (Anthropic) or OpenAI API key. It is kept in
 // this browser only: sessionStorage by default (gone when the tab closes), or
-// localStorage if they tick "Remember on this device". Each build request
-// sends it to this app's server in a header; the server passes it straight
-// to the provider and never stores or logs it.
+// localStorage if they tick "Remember on this device". Builds then call the
+// provider straight from this browser (public/vendor/providers.js), so the
+// key is never sent anywhere else.
+import { DEFAULT_MODELS } from "./vendor/providers.js";
 
 const STORAGE_KEY = "wagyo.apiKey";
 const PLACEHOLDERS = { claude: "sk-ant-…", openai: "sk-…" };
@@ -20,7 +21,9 @@ const modelInput = document.getElementById("key-model");
 const rememberBox = document.getElementById("key-remember");
 const removeBtn = document.getElementById("key-remove");
 
-let serverConfig = { localClaude: true, defaults: { claude: "claude-opus-5-5", openai: "" } };
+// Whether a local server (`npm start`) can build with its own claude login.
+// On a static host such as GitHub Pages there is no server, so visitors need a key.
+let localClaude = false;
 let saved = load();
 
 function load() {
@@ -49,7 +52,7 @@ function refreshLink() {
   if (saved) {
     const model = saved.model ? ` (${saved.model})` : "";
     link.textContent = `Builds use: your ${PROVIDER_NAMES[saved.provider]} key${model} · Change`;
-  } else if (serverConfig.localClaude) {
+  } else if (localClaude) {
     link.textContent = "Builds use: this computer's Claude login · Use my own key";
   } else {
     link.textContent = "Add your Claude or OpenAI API key to start building";
@@ -59,7 +62,7 @@ function refreshLink() {
 function refreshPlaceholders() {
   const provider = providerSelect.value;
   keyInput.placeholder = PLACEHOLDERS[provider];
-  modelInput.placeholder = serverConfig.defaults[provider] || "default";
+  modelInput.placeholder = DEFAULT_MODELS[provider] || "default";
 }
 
 // Opens the panel; `reason` explains why (e.g. the key was rejected).
@@ -80,21 +83,24 @@ function closeKeyPanel() {
   form.hidden = true;
 }
 
-// Headers to add to a build request (empty when no key is set).
-export function keyHeaders() {
-  if (!saved) {
-    return {};
-  }
-  const headers = { "X-Wagyo-Provider": saved.provider, "X-Wagyo-Api-Key": saved.apiKey };
-  if (saved.model) {
-    headers["X-Wagyo-Model"] = saved.model;
-  }
-  return headers;
+// The visitor's saved key ({ provider, apiKey, model }), or null.
+export function currentKey() {
+  return saved;
 }
 
-export function hasKey() {
-  return !!saved;
-}
+// Resolves once we know whether a local claude login is available.
+export const localClaudeReady = fetch("config")
+  .then((res) => (res.ok ? res.json() : null))
+  .then((config) => {
+    localClaude = !!(config && config.localClaude);
+  })
+  .catch(() => {
+    localClaude = false;
+  })
+  .then(() => {
+    refreshLink();
+    return localClaude;
+  });
 
 link.addEventListener("click", () => (form.hidden ? openKeyPanel() : closeKeyPanel()));
 closeBtn.addEventListener("click", closeKeyPanel);
@@ -121,15 +127,5 @@ removeBtn.addEventListener("click", () => {
   closeKeyPanel();
 });
 
-fetch("/config")
-  .then((res) => (res.ok ? res.json() : null))
-  .then((config) => {
-    if (config) {
-      serverConfig = config;
-    }
-    refreshLink();
-    refreshPlaceholders();
-  })
-  .catch(() => refreshLink());
-
 refreshLink();
+refreshPlaceholders();

@@ -1,6 +1,6 @@
 import { saveData } from "./firebase.js";
 import { playPing, playSwoosh, playError, playSnap } from "./sounds.js";
-import { keyHeaders, openKeyPanel } from "./api-key.js";
+import { currentKey, localClaudeReady, openKeyPanel } from "./api-key.js";
 
 const THREE = AFRAME.THREE;
 
@@ -25,7 +25,7 @@ const groundEl = document.getElementById("ground");
 // The first build goes on the ground straight ahead; later ones take the nearest
 // free spot around it.
 const CENTER = { x: 0, z: -1.1 };
-// Where the Builder rests between builds (matches #builder-rig in index.hbs).
+// Where the Builder rests between builds (matches #builder-rig in index.html).
 const BUILDER_HOME = { x: 0.45, y: -0.14, z: -1.5 };
 const GAP = 0.08; // minimum space between builds (m)
 const GUESS_HALF = 0.3; // footprint half-size assumed before a build's real size is known
@@ -241,12 +241,47 @@ const GUESS_FOOTPRINT = { minX: -GUESS_HALF, maxX: GUESS_HALF, minZ: -GUESS_HALF
 
 // ----- Talking to the server -------------------------------------------------
 
+// The Builder's instructions (shared with the local server).
+let builderPrompt = null;
+async function loadBuilderPrompt() {
+  if (!builderPrompt) {
+    const response = await fetch("builder-prompt.txt");
+    if (!response.ok) {
+      throw new Error("server");
+    }
+    builderPrompt = (await response.text()).trim();
+  }
+  return builderPrompt;
+}
+
+function buildMessage({ user_prompt, revise_bool, previous_prompt }) {
+  return revise_bool
+    ? `Revise this build so it matches the new request.\n\nNew request: ${user_prompt}\n\n` +
+      `Previous brick list:\n${previous_prompt}`
+    : `Build: ${user_prompt}`;
+}
+
+// With the visitor's own key, the browser calls Claude or OpenAI directly.
+// Without one, a local server (`npm start`) can build with its claude login.
 async function requestBuild(body) {
+  const key = currentKey();
+  if (key) {
+    const [{ generate }, system] = await Promise.all([
+      import("./vendor/providers.js"),
+      loadBuilderPrompt(),
+    ]);
+    return generate({ ...key, system, userMessage: buildMessage(body) });
+  }
+
+  if (!(await localClaudeReady)) {
+    throw new Error("needs_key");
+  }
+
   let response;
   try {
-    response = await fetch("/", {
+    response = await fetch("build", {
       method: "POST",
-      headers: { "Content-Type": "application/json;charset=UTF-8", ...keyHeaders() },
+      headers: { "Content-Type": "application/json;charset=UTF-8" },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(250000), // a little longer than the server's 240 s limit
     });
@@ -256,9 +291,8 @@ async function requestBuild(body) {
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const known = ["needs_key", "bad_key", "bad_model", "rate_limited", "refused"];
     throw new Error(payload.error === "model_timeout" ? "timeout" :
-      known.includes(payload.error) ? payload.error : "server");
+      payload.error === "needs_key" ? "needs_key" : "server");
   }
   return payload.result || "";
 }
@@ -270,6 +304,8 @@ const FAILURE_MESSAGES = {
   bad_model: "That model isn't available for your key. Clear the model field to use the default.",
   rate_limited: "Your API key hit its rate limit. Wait a moment and try again.",
   refused: "The model declined to build that. Try describing it differently.",
+  network: "Couldn't reach the model. Check your connection and try again.",
+  openai_rejected: "OpenAI didn't accept the request. Check your key, and that the account has credit, then try again.",
 };
 
 function failureMessage(err) {
@@ -656,7 +692,7 @@ function fail(err, label, button) {
   console.error(label, err);
   playError();
   showError(failureMessage(err));
-  if (["needs_key", "bad_key", "bad_model"].includes(err.message)) {
+  if (["needs_key", "bad_key", "bad_model", "openai_rejected"].includes(err.message)) {
     openKeyPanel(failureMessage(err));
   }
   stopSummoning();
@@ -751,7 +787,6 @@ selectionForm.addEventListener("submit", async (event) => {
       user_prompt: newPrompt,
       revise_bool: true,
       previous_prompt: build.bricks || build.code,
-      includes_scene: false,
     });
     ({ markup, bricks } = readReply(reply));
     if (!markup) {

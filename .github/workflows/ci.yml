@@ -30,11 +30,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Build the page's provider bundle
+        run: npm run build
+
       - name: Check syntax
         run: |
           node --check server.js
           node --check api_request.js
           node -e 'require("./api_request.js")'
+          cp client/providers.js "$RUNNER_TEMP/providers.mjs" && node --check "$RUNNER_TEMP/providers.mjs"
           # Browser scripts: the ES modules need an .mjs name for --check.
           mkdir -p "$RUNNER_TEMP/esm"
           for f in public/*.js; do
@@ -58,8 +62,10 @@ jobs:
           curl -sf "http://localhost:$PORT/config" | grep -q '"localClaude":false'
           curl -sf "http://localhost:$PORT/ui-control.js" > /dev/null
           curl -sf "http://localhost:$PORT/api-key.js" > /dev/null
+          curl -sf "http://localhost:$PORT/vendor/providers.js" > /dev/null
+          curl -sf "http://localhost:$PORT/builder-prompt.txt" | grep -q "Brick list format"
           # Without a key (and no local login) a build must ask for one.
-          status=$(curl -s -o body.json -w '%{http_code}' -X POST "http://localhost:$PORT/" \
+          status=$(curl -s -o body.json -w '%{http_code}' -X POST "http://localhost:$PORT/build" \
             -H 'Content-Type: application/json' -d '{"user_prompt":"a red mushroom","revise_bool":false}')
           test "$status" = 401 && grep -q needs_key body.json
 
