@@ -11,6 +11,7 @@
     <script src="drag-controls.js"></script>
     <script src="interaction-mode.js"></script>
     <script src="builder.js"></script>
+    <script src="fly-mode.js"></script>
   </head>
   <body>
     <div id="overlay" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;"></div>
@@ -41,7 +42,7 @@
 
     <a-scene renderer="alpha: true" style="pointer-events: auto;">
       <a-entity id="rig">
-        <a-camera look-controls rotation-reader id="camera" position="0 0 0">
+        <a-camera look-controls wasd-controls fly-mode rotation-reader id="camera" position="0 0 0">
           <a-entity id="mouse-cursor" cursor="rayOrigin: mouse; fuse: false" raycaster="objects: .movable, .movable *; far: 20"></a-entity>
         </a-camera>
       </a-entity>
