@@ -53,6 +53,8 @@
   AFRAME.registerComponent("builder-face", {
     schema: {
       state: { default: "waiting", oneOf: ["waiting", "thinking"] },
+      // Degrees to tilt the front face up toward the sky (used while summoning).
+      gaze: { default: 0 },
     },
 
     init: function () {
@@ -72,6 +74,9 @@
       this.cameraPos = new THREE.Vector3();
       this.lookQuat = new THREE.Quaternion();
       this.turnQuat = new THREE.Quaternion();
+      this.gazeQuat = new THREE.Quaternion();
+      this.right = new THREE.Vector3(1, 0, 0);
+      this.gazeNow = 0; // degrees, eased toward data.gaze
       this.up = new THREE.Vector3(0, 1, 0);
       this.lookReady = false;
     },
@@ -111,7 +116,13 @@
       // Positive yaw is counterclockwise seen from above. Turning by +90 degrees
       // brings the -x side to the front.
       this.turnQuat.setFromAxisAngle(this.up, this.turn * QUARTER);
-      obj.quaternion.copy(this.lookQuat).multiply(this.turnQuat);
+
+      // Tilt whichever face is in front up toward the sky. Rotating about the
+      // look frame's x axis by a negative angle lifts its +z side.
+      this.gazeNow += (this.data.gaze - this.gazeNow) * (1 - Math.exp(-dt / 220));
+      this.gazeQuat.setFromAxisAngle(this.right, -this.gazeNow * Math.PI / 180);
+
+      obj.quaternion.copy(this.lookQuat).multiply(this.gazeQuat).multiply(this.turnQuat);
     },
   });
 

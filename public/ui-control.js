@@ -31,7 +31,15 @@ const GUESS_HALF = 0.3; // footprint half-size assumed before a build's real siz
 
 // Blocks fall from this high above their final spot (m).
 const DROP_HEIGHT = 1.6;
-const FALL_MS = 520;
+// All of a build's drops start within this window, however many blocks it has,
+// so the bigger the build, the more blocks are in the air at once.
+const DROP_WINDOW_MS = 2200;
+const MAX_DROP_GAP_MS = 110; // small builds still drop one after another
+
+// While blocks fall, the Builder rises this much higher and tilts its face up
+// toward the sky, as if summoning the build.
+const SUMMON_RISE = 0.3;
+const SUMMON_GAZE_DEG = 55;
 
 // Prompts that ask for a particular position/height keep the model's own placement
 // instead of being snapped onto the ground.
@@ -91,6 +99,16 @@ function setBuilderMood(thinking) {
 
 function flyBuilder(x, y, z) {
   builderRig.setAttribute("glide", "target", `${x} ${y} ${z}`);
+}
+
+function startSummoning() {
+  const t = builderRig.getAttribute("glide").target;
+  flyBuilder(t.x, t.y + SUMMON_RISE, t.z);
+  builderEl.setAttribute("builder-face", "gaze", SUMMON_GAZE_DEG);
+}
+
+function stopSummoning() {
+  builderEl.setAttribute("builder-face", "gaze", 0);
 }
 
 // Hover above and a little behind a build spot, so falling blocks stay in view.
@@ -385,7 +403,10 @@ function dropBlocks(build, keepKeys, done) {
     return;
   }
 
-  const interval = Math.min(160, Math.max(45, 3500 / falling.length));
+  startSummoning();
+  const count = falling.length;
+  const interval = Math.min(MAX_DROP_GAP_MS, DROP_WINDOW_MS / count);
+  const fallMs = Math.max(260, 400 - count * 1.5); // big builds rain down faster
   const start = performance.now();
 
   function step(now) {
@@ -401,7 +422,7 @@ function dropBlocks(build, keepKeys, done) {
         return;
       }
       b.obj.visible = true;
-      const p = Math.min(1, t / FALL_MS);
+      const p = Math.min(1, t / fallMs);
       b.obj.position.y = b.finalY + b.lift * (1 - p * p); // accelerating fall
       if (p >= 1) {
         b.landed = true;
@@ -411,6 +432,7 @@ function dropBlocks(build, keepKeys, done) {
     if (remaining) {
       requestAnimationFrame(step);
     } else {
+      stopSummoning();
       done();
     }
   }
@@ -491,6 +513,7 @@ function fail(err, label, button) {
   console.error(label, err);
   playError();
   showError(failureMessage(err));
+  stopSummoning();
   setBuilderMood(false);
   sendBuilderHome();
   setBusy(false, button);
