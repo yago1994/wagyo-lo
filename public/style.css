@@ -1,15 +1,38 @@
+/* The scene's canvas is transparent (for AR camera passthrough), so the page
+   background is the sky. Set it explicitly instead of inheriting the browser's
+   light/dark theme, which made the sky black in dark mode. */
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: linear-gradient(to bottom, #b9dcf5 0%, #e3f1fb 55%, #ffffff 100%);
+}
+
 body {
   cursor: default;
 }
-.chat-form {
+[hidden] {
+  display: none !important;
+}
+
+.panels {
   position: absolute;
   top: 50px;
   left: 50px;
   z-index: 1;
-/*   background-color: #F9C74F; */
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.chat-form {
+  position: relative;
   padding: 20px;
   border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.92);
   box-shadow: 0px 0px 10px rgba(0, 0, 0, 0.5);
+  font-family: 'Roboto', sans-serif;
 }
 
 .chat-form__title {
@@ -37,7 +60,10 @@ body {
 
 .chat-form__input {
   display: block;
+  box-sizing: border-box;
   width: 100%;
+  font-family: 'Roboto', sans-serif;
+  resize: vertical;
   padding: 8px;
   border: 1px solid #cccccc;
   border-radius: 4px;
@@ -74,9 +100,20 @@ body {
   }
 }
 
+.chat-form__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.chat-form__actions .chat-form__btn {
+  margin-top: 0;
+}
+
 #positive-rating {
   display: block;
-  margin-top: 10px;
   padding: 4px 8px;
   background-color: rgba(255,255,255, 0.8);
   border-radius: 2%;
@@ -89,4 +126,107 @@ body {
 #positive-rating:hover {
   border: 1px solid #86b8c1;
   border-radius: 2%;
+}
+
+.chat-form__btn:disabled {
+  background-color: #5cc68d;
+  cursor: progress;
+}
+
+.chat-form__error {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background-color: #fdecea;
+  color: #b3261e;
+  font-size: 14px;
+}
+
+.selection__title {
+  margin: 0;
+  color: #1e6540;
+  font-size: 18px;
+}
+
+.selection .chat-form__label {
+  margin-top: 12px;
+  font-size: 15px;
+}
+
+.selection__hint {
+  margin: 6px 0 0;
+  color: #666666;
+  font-size: 13px;
+}
+
+.selection__close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  border: none;
+  background: none;
+  font-size: 22px;
+  line-height: 1;
+  color: #666666;
+  cursor: pointer;
+}
+
+/* Fly-mode hint, bottom left; highlighted while flying. */
+.fly-badge {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 10;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+  color: #1d5c3f;
+  font: 13px/1.3 system-ui, -apple-system, sans-serif;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+
+.fly-badge--on {
+  background: #1d7a4f;
+  color: #ffffff;
+}
+
+/* Which account builds run on, and the bring-your-own-key panel. */
+.key-link {
+  display: block;
+  margin-top: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #1e6540;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.key-optional {
+  color: #888888;
+  font-size: 13px;
+}
+
+.key-remember {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  color: #333333;
+  font-size: 14px;
+}
+
+#key-reason {
+  color: #b3261e;
+}
+
+.key-remove {
+  border: none;
+  background: none;
+  color: #b3261e;
+  font-size: 14px;
+  cursor: pointer;
 }

@@ -2,22 +2,20 @@
   "name": "wagyo-lo",
   "version": "1.0.0",
   "private": true,
-  "description": "Fastify server for Wagyo Lo.",
+  "description": "Wagyo Lo: describe something and the Builder makes it out of blocks.",
   "main": "server.js",
   "scripts": {
+    "build": "esbuild client/providers.js --bundle --splitting --format=esm --platform=browser --target=es2020 --minify --outdir=public/vendor --chunk-names=[name]-[hash]",
+    "prestart": "npm run build",
     "start": "node server.js"
   },
   "dependencies": {
-    "@fastify/formbody": "^7.4.0",
     "@fastify/static": "^6.9.0",
-    "@fastify/view": "^7.4.1",
     "dotenv": "^16.0.3",
-    "fastify": "^4.15.0",
-    "handlebars": "^4.7.7",
-    "openai": "^3.2.1"
+    "fastify": "^4.15.0"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "license": "MIT",
   "keywords": [
@@ -25,6 +23,9 @@
     "fastify"
   ],
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "esbuild": "^0.28.2",
+    "openai": "^7.80.0",
     "playwright": "^1.56.1"
   }
 }

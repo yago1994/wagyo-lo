@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Wagyo Lo • Chat with the Builder</title>
+    <meta name="description" content="Describe something and the Builder makes it out of blocks.">
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+    <link rel="stylesheet" type="text/css" href="style.css">
+    <link href="https://fonts.googleapis.com/css?family=Roboto" rel="stylesheet">
+    <script src="firebase.js" type="module"></script>
+    <script src="drag-controls.js"></script>
+    <script src="interaction-mode.js"></script>
+    <script src="builder.js"></script>
+    <script src="fly-mode.js"></script>
+  </head>
+  <body>
+    <div id="overlay" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none;"></div>
+
+    <div class="panels">
+      <form class="chat-form" id="submission-form" autocomplete="off">
+        <h2 class="chat-form__title">Chat with the Builder</h2>
+        <div class="chat-form__group">
+          <label class="chat-form__label" for="user_prompt">Prompt:</label>
+          <input class="chat-form__input" type="text" name="user_prompt" id="user_prompt" placeholder="a small red mushroom">
+        </div>
+        <div class="chat-form__actions">
+          <button class="chat-form__btn" id="send-btn" type="submit">Send!</button>
+          <button class="chat-form__btn" type="button" id="positive-rating" data-tag="0" hidden>Like this build? 👍</button>
+        </div>
+        <div id="error-line" class="chat-form__error" hidden></div>
+        <button type="button" class="key-link" id="key-link">Builds use: this computer's Claude login · Use my own key</button>
+      </form>
+
+      <form class="chat-form selection" id="key-form" autocomplete="off" hidden>
+        <button type="button" class="selection__close" id="key-close" aria-label="Close">×</button>
+        <h3 class="selection__title">Use your own API key</h3>
+        <p class="selection__hint" id="key-reason" hidden></p>
+        <label class="chat-form__label" for="key-provider">Provider</label>
+        <select class="chat-form__input" id="key-provider">
+          <option value="claude">Claude (Anthropic)</option>
+          <option value="openai">OpenAI</option>
+        </select>
+        <label class="chat-form__label" for="key-value">API key</label>
+        <input class="chat-form__input" type="password" id="key-value" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
+        <label class="chat-form__label" for="key-model">Model <span class="key-optional">(optional)</span></label>
+        <input class="chat-form__input" type="text" id="key-model" autocomplete="off" spellcheck="false">
+        <label class="key-remember"><input type="checkbox" id="key-remember"> Remember on this device</label>
+        <p class="selection__hint">Your key stays in this browser and is sent only to Anthropic or OpenAI when you build; it never goes to this site. Unless you tick “Remember”, it is forgotten when you close the tab.</p>
+        <div class="chat-form__actions">
+          <button class="chat-form__btn" type="submit" id="key-save">Save key</button>
+          <button class="key-remove" type="button" id="key-remove" hidden>Remove key</button>
+        </div>
+      </form>
+
+      <form class="chat-form selection" id="selection-form" autocomplete="off" hidden>
+        <button type="button" class="selection__close" id="selection-close" aria-label="Deselect">×</button>
+        <h3 class="selection__title">Selected build</h3>
+        <label class="chat-form__label" for="selected_prompt">Prompt used:</label>
+        <textarea class="chat-form__input" id="selected_prompt" rows="3"></textarea>
+        <p class="selection__hint">Edit the prompt (or add a change like “make it taller”) to revise just this build.</p>
+        <button class="chat-form__btn" id="revise-btn" type="submit">Revise!</button>
+      </form>
+    </div>
+
+    <a-scene renderer="alpha: true" style="pointer-events: auto;">
+      <a-entity id="rig">
+        <a-camera look-controls wasd-controls fly-mode rotation-reader id="camera" position="0 0 0">
+          <a-entity id="mouse-cursor" cursor="rayOrigin: mouse; fuse: false" raycaster="objects: .movable, .movable *; far: 20"></a-entity>
+        </a-camera>
+      </a-entity>
+
+      <!-- Explicit lights: newer A-Frame renders colours more physically, and its
+           default lights made everything noticeably darker than before. A full
+           white ambient light keeps colours at (or a little above) their hex value. -->
+      <a-entity light="type: ambient; color: #ffffff; intensity: 3.14"></a-entity>
+      <a-entity light="type: directional; color: #ffffff; intensity: 1.9" position="-0.5 1 1"></a-entity>
+
+      <a-plane id="ground" position="0 -0.5 0" rotation="-90 0 0" height="16" width="16" color="#7BC8A4"></a-plane>
+
+      <!-- The Builder. The rig flies to where the next build goes (glide);
+           the cube bobs up and down inside it with sinusoidal easing. -->
+      <a-entity id="builder-rig" position="0.45 -0.14 -1.5" glide="target: 0.45 -0.14 -1.5">
+        <a-box id="builder" builder-face="state: waiting"
+               depth="0.3" height="0.3" width="0.3" color="#4CC3D9" shadow
+               animation="property: object3D.position.y; from: -0.06; to: 0.06; dir: alternate; loop: true; dur: 1300; easing: easeInOutSine"></a-box>
+      </a-entity>
+    </a-scene>
+
+    <script src="overlay.js"></script>
+    <script src="ui-control.js" type="module"></script>
+  </body>
+</html>

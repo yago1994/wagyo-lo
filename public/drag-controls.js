@@ -1,6 +1,12 @@
 const THREE = AFRAME.THREE;
 
 AFRAME.registerComponent("movable-group", {
+  schema: {
+    // While dragging, a build whose base comes within this distance (m) of the
+    // ground plane snaps onto it, and it can never be pushed below the ground.
+    snapDistance: { default: 0.15 },
+  },
+
   init: function () {
     this.sceneEl = this.el.sceneEl;
     this.dragging = false;
@@ -100,6 +106,7 @@ AFRAME.registerComponent("movable-group", {
     if (this.grabDistance <= 0) {
       if (this.raycaster.ray.intersectPlane(this.dragPlane, this.intersectionPoint)) {
         this.el.object3D.position.copy(this.intersectionPoint).add(this.grabOffset);
+        this.snapToGround();
       }
       return;
     }
@@ -110,6 +117,20 @@ AFRAME.registerComponent("movable-group", {
       .add(this.cameraWorldPos);
 
     this.el.object3D.position.copy(this.projectedPoint).add(this.grabOffset);
+    this.snapToGround();
+  },
+
+  // The build's origin is its base, so compare its height with the ground's.
+  snapToGround: function () {
+    const ground = document.getElementById("ground");
+    if (!ground) {
+      return;
+    }
+    const groundY = ground.object3D.position.y;
+    const pos = this.el.object3D.position;
+    if (pos.y - groundY < this.data.snapDistance) {
+      pos.y = groundY;
+    }
   },
 
   onMouseUp: function () {
@@ -120,6 +141,11 @@ AFRAME.registerComponent("movable-group", {
     this.el.emit("drag-ended");
     this.dragging = false;
     this.detachListeners();
+
+    // A press and release that barely moved the build counts as a click (select).
+    if (this.el.object3D.position.distanceTo(this.startPosition) < 0.01) {
+      this.el.emit("assembly-clicked");
+    }
   },
 
   onKeyDown: function (evt) {
