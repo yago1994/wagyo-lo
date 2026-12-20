@@ -4,8 +4,7 @@
     <meta charset="utf-8">
     <title>Wagyo Lo • Chat with the Builder</title>
     <meta name="description" content="Describe something and the Builder makes it out of blocks.">
-    <script src="https://aframe.io/releases/1.0.4/aframe.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/gh/chenzlabs/aframe-ar@master/dist/aframe-ar.min.js"></script>
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
     <link rel="stylesheet" type="text/css" href="style.css">
     <link href="https://fonts.googleapis.com/css?family=Roboto" rel="stylesheet">
     <script src="firebase.js" type="module"></script>
@@ -40,12 +39,18 @@
       </form>
     </div>
 
-    <a-scene ar style="pointer-events: auto;">
+    <a-scene renderer="alpha: true" style="pointer-events: auto;">
       <a-entity id="rig">
         <a-camera look-controls rotation-reader id="camera" position="0 0 0">
           <a-entity id="mouse-cursor" cursor="rayOrigin: mouse; fuse: false" raycaster="objects: .movable, .movable *; far: 20"></a-entity>
         </a-camera>
       </a-entity>
+
+      <!-- Explicit lights: newer A-Frame renders colours more physically, and its
+           default lights made everything noticeably darker than before. A full
+           white ambient light keeps colours at (or a little above) their hex value. -->
+      <a-entity light="type: ambient; color: #ffffff; intensity: 3.14"></a-entity>
+      <a-entity light="type: directional; color: #ffffff; intensity: 1.9" position="-0.5 1 1"></a-entity>
 
       <a-plane id="ground" position="0 -0.5 0" rotation="-90 0 0" height="10" width="10" color="#7BC8A4"></a-plane>
 
